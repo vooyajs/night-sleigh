@@ -1,0 +1,23 @@
+assets/index-Dki6D_o3.css
+  s_96cabab5dd0a24::t_aaddf818e6ed58 1
+assets/index-PkeaZOQ_.js
+  s_96cabab5dd0a24::t_6f989f91d6a0a7 1-4907
+index.html
+  s_96cabab5dd0a24::t_1c98f2c1527be9 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "0c23be0f96d8dbe31fbe270ca9fb83fede4e4a10",
+  "prompts": {},
+  "sessions": {
+    "s_96cabab5dd0a24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fe0cb26-8125-47c8-bf09-cae2a2c14aa8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    }
+  }
+}
