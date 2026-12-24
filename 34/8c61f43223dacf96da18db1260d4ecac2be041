@@ -1,0 +1,51 @@
+.gitignore
+  s_96cabab5dd0a24::t_e97bed342c2bc5 1-6
+README.md
+  s_96cabab5dd0a24::t_76c344ad8f384d 1-36
+index.html
+  s_d83f23275385a7::t_2cc2a77885d9b5 1-12
+package-lock.json
+  s_96cabab5dd0a24::t_20cc727df5f95c 1-1901
+package.json
+  s_d83f23275385a7::t_9f65cc96be71b6 1-21
+src/App.jsx
+  s_96cabab5dd0a24::t_4e1c74e3c8f48f 1-66
+src/Flight.rs
+  s_96cabab5dd0a24::t_812eacfd4b82cd 1-694
+src/main.jsx
+  s_d83f23275385a7::t_6f8c9701dd54b6 1-5
+src/scene.js
+  s_96cabab5dd0a24::t_09972386172919 1-473
+src/shaders.js
+  s_96cabab5dd0a24::t_a80f82b9cbfce2 1-459
+src/sleigh.js
+  s_96cabab5dd0a24::t_f9b2056910cede 1-107
+src/styles.css
+  s_96cabab5dd0a24::t_f2e39c1cf58bf3 1-47
+vite.config.js
+  s_96cabab5dd0a24::t_d65f6478477330 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "348c61f43223dacf96da18db1260d4ecac2be041",
+  "prompts": {},
+  "sessions": {
+    "s_96cabab5dd0a24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fe0cb26-8125-47c8-bf09-cae2a2c14aa8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    },
+    "s_d83f23275385a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "644de4fa-bad1-41f5-a8cd-fccb9a139dc3",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    }
+  }
+}
