@@ -1,0 +1,47 @@
+:root { color-scheme: dark; font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; --gold: #ffd58a; }
+html, body, #root, main { margin: 0; height: 100%; overflow: hidden; background: #050a1c; color: #eef3ff; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+[hidden] { display: none !important; }
+
+.hud { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; text-shadow: 0 1px 12px rgba(0, 6, 30, 0.9); }
+.score { top: 26px; gap: 44px; }
+.score div { display: grid; justify-items: center; gap: 3px; }
+.score small, .toast, .cue, .veil p { font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase; }
+.score small { opacity: 0.6; }
+.score b { font: 500 26px/1 "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: var(--gold); }
+.score .hot b { color: #fff; text-shadow: 0 0 18px #ffb347; }
+.keys { bottom: 20px; gap: 20px; font-size: 12px; color: rgba(238, 243, 255, 0.72); }
+.dim { opacity: 0.55; }
+kbd { font: inherit; font-size: 10.5px; padding: 2px 6px; margin-right: 3px; border-radius: 5px; border: 1px solid rgba(238, 243, 255, 0.35); }
+
+/* Points at the ring to hit next; slides to the screen edge when it is out of view. */
+.marker { position: fixed; display: grid; justify-items: center; gap: 5px; transform: translate(-50%, -100%); pointer-events: none; font-size: 12px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px #000; color: var(--gold); }
+.marker i { width: 13px; height: 13px; border: 2px solid currentColor; border-top: 0; border-left: 0; transform: rotate(45deg); box-shadow: 4px 4px 14px rgba(255, 190, 90, 0.8); animation: bob 1s ease-in-out infinite; order: 3; }
+.marker[data-state="lock"] { color: #9dffb4; }
+.marker[data-state="edge"] { transform: translate(-50%, -50%); }
+.pips { display: flex; gap: 5px; }
+.pips u { width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.6; }
+.pips .done { background: #7dffa6; border-color: #7dffa6; opacity: 1; }
+.pips .next { background: currentColor; opacity: 1; box-shadow: 0 0 10px currentColor; }
+@keyframes bob { 50% { transform: translateY(5px) rotate(45deg); } }
+
+.cue { position: fixed; left: 50%; top: 64%; transform: translateX(-50%); color: #9dffb4; text-shadow: 0 0 16px rgba(80, 255, 140, 0.8); pointer-events: none; animation: pulse 0.5s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: 0.45; } }
+.toast { position: fixed; left: 50%; top: 30%; display: grid; justify-items: center; gap: 8px; pointer-events: none; animation: rise 1.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; text-shadow: 0 2px 20px rgba(0, 6, 30, 0.9); }
+.toast b { font: 500 54px/1 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: 0; color: var(--gold); text-shadow: 0 0 30px rgba(255, 170, 60, 0.9); }
+.toast.kind2 { opacity: 0.7; color: #a9bbe6; }
+.toast.kind3 b { color: #fff; }
+@keyframes rise { 0% { opacity: 0; transform: translate(-50%, 24px) scale(0.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.06); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -46px) scale(1); } }
+
+.veil { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: radial-gradient(120% 90% at 50% 100%, #1d3157, #050a1c 70%); transition: opacity 1.2s ease 0.2s; pointer-events: none; }
+.veil.gone { opacity: 0; }
+.veil h1 { margin: 0; font: italic 400 64px/1 "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: var(--gold); text-shadow: 0 0 40px rgba(255, 180, 80, 0.5); }
+.veil p { margin: 0; opacity: 0.6; }
+.lives { font-size: 18px !important; color: #ff7b7b !important; letter-spacing: 3px; }
+.cue.warn { top: 56%; color: #ff8f7a; text-shadow: 0 0 16px rgba(255, 70, 40, 0.9); }
+.toast.kind4 { color: #ff9a86; }
+.over { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: radial-gradient(closest-side, rgba(5, 10, 28, 0.75), rgba(5, 10, 28, 0.35)); animation: pulse 0.8s ease-out reverse both; }
+.over h1 { margin: 0; font: italic 400 52px/1 "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: var(--gold); }
+.over p { margin: 0; letter-spacing: 0.12em; opacity: 0.8; }
+.over button { font: inherit; font-size: 12px; letter-spacing: 0.28em; text-transform: uppercase; color: #050a1c; background: var(--gold); border: 0; border-radius: 999px; padding: 12px 26px; cursor: pointer; }
+@media (max-width: 820px) { .keys span:not(.dim) { display: none; } .score { gap: 24px; } }

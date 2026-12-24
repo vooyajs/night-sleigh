@@ -1,0 +1,21 @@
+{
+  "name": "vooya-sleigh",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@vooya/react": "alpha",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "@vooya/vite": "alpha",
+    "vite": "^7.0.0"
+  }
+}
