@@ -7,6 +7,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createAudio } from "./audio.js";
+import { createGlobe } from "./globe.js";
 import * as shaders from "./shaders.js";
 import { createSleigh } from "./sleigh.js";
 
@@ -53,7 +54,8 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
 
   // Bloom on the linear image, then one pass that grades it for the screen.
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new RenderPass(scene, camera));
+  const pass = new RenderPass(scene, camera); // draws the globe until play begins, then the world
+  composer.addPass(pass);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.7, 0.85));
   const grade = new ShaderPass(shaders.gradeShader);
   composer.addPass(grade);
@@ -186,6 +188,10 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     });
     return mesh;
   }
+  const globe = createGlobe({ shared, lit, instances, tree: [treeGeometry, treeMaterial], house: [houseGeometry, houseMaterial] });
+  const gaze = { x: 0, y: 0 }, dive = { at: 0, length: 1 };
+  const onGaze = (event) => { gaze.x = (event.clientX / innerWidth) * 2 - 1; gaze.y = (event.clientY / innerHeight) * 2 - 1; };
+  addEventListener("pointermove", onGaze);
   const rows = (data, from, count, width) => Array.from({ length: count }, (_, index) => data.subarray(from + index * width, from + (index + 1) * width));
 
   function buildTerrain(chunk, cells) {
@@ -568,8 +574,10 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     marker.hidden = !hasTarget || !started || !playing || over;
 
     const complete = stream(x, z, started ? 3 : 12);
-    if (complete && !started) { started = true; paint(chunks.get(targetKey) ?? {}); }
+    if (complete && !started) { started = true; renderer.compile(scene, camera); paint(chunks.get(targetKey) ?? {}); }
     if (cloudsChanged || tick++ % 12 === 0) sortClouds();
+    pass.scene = playing ? scene : globe.scene; pass.camera = playing ? camera : globe.camera;
+    if (!playing) globe.update(time, gaze, dive.at ? Math.min((now - dive.at) / dive.length, 1) : 0, camera.aspect, renderer.domElement.height);
     renderer.info.reset();
     composer.render();
 
@@ -584,7 +592,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
 
   const dispose = () => {
     cancelAnimationFrame(id);
-    removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("resize", resize);
+    removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("resize", resize); removeEventListener("pointermove", onGaze);
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) canvas.removeEventListener(type, onPointer);
     removeEventListener("deviceorientation", onTilt); screen.orientation?.removeEventListener("change", onTurned);
     audio.dispose();
@@ -597,6 +605,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     mute: audio.mute,
     /** Begin play after `delay` ms. Call from a click or tap: sound and the tilt sensor both need one. */
     start(delay = 0) {
+      Object.assign(dive, { at: performance.now(), length: delay || 1 }); // the camera passes through the glass meanwhile
       setTimeout(() => { playing = true; tilt.zero = null; }, delay);
       audio.start();
       globalThis.DeviceOrientationEvent?.requestPermission?.().catch(() => {});

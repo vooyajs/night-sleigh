@@ -124,17 +124,21 @@ export function App() {
       {playing && <button className="mute" onClick={() => setMuted(scene.current.mute())}>{muted ? "Sound off" : "Sound on"}</button>}
       {!playing && (
         <div className={`menu ${status.ready ? "ready" : ""} ${phase}`}>
-          <div className="globe"><i /></div>
-          <div className="stand" />
           <header>
             <h1>Night Sleigh</h1>
             <p>Three minutes until sunrise. Three rings in every town.</p>
           </header>
-          <button disabled={!status.ready} onClick={fly}>{status.ready ? "Fly" : "Waking the reindeer…"}</button>
-          <small>{TOUCH ? "Tilt to steer · tap to drop a gift · hold to boost" : "A D turn · W S climb and dive · Shift boost · Space drop a gift"}</small>
-          <small>World {SEED}: everyone flies the same land today</small>
-          <a href={github(REPO)} target="_blank" rel="noreferrer">★ {stars ?? "Star"} · Vooya on GitHub</a>
-          <a href={github([SOURCE, "blob", "main", "src", "Flight.rs"].join("/"))} target="_blank" rel="noreferrer">This whole world is one Rust file · read it</a>
+          <footer>
+            <button className="fly" disabled={!status.ready} onClick={fly}>{status.ready ? "Fly" : "Waking the reindeer…"}</button>
+            {TOUCH
+              ? <div className="hints"><span>Tilt to steer</span><span>Tap to drop a gift</span><span>Hold to boost</span></div>
+              : <div className="hints"><span><kbd>A</kbd><kbd>D</kbd>turn</span><span><kbd>W</kbd><kbd>S</kbd>climb · dive</span><span><kbd>Shift</kbd>boost</span><span><kbd>Space</kbd>drop a gift</span></div>}
+            <nav>
+              <a className="chip" href={github(REPO)} target="_blank" rel="noreferrer"><b>★ {stars ?? "Star"}</b>Vooya on GitHub</a>
+              <a className="chip" href={github([SOURCE, "blob", "main", "src", "Flight.rs"].join("/"))} target="_blank" rel="noreferrer">This whole world is one Rust file<b>read it →</b></a>
+            </nav>
+            <small>World {SEED} · everyone flies the same land today</small>
+          </footer>
         </div>
       )}
       {mist && <div className="mist" onAnimationEnd={() => setMist(false)} />}

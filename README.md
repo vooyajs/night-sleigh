@@ -43,5 +43,6 @@ npm run dev
 - `src/scene.js`: chunk streaming, camera, effects.
 - `src/shaders.js`: every material.
 - `src/sleigh.js`: the sleigh and reindeer, modelled from primitives.
+- `src/globe.js`: the snow globe on the menu, a small scene of its own.
 - `src/audio.js`: synthesised wind, bells and fireworks.
 - `src/App.jsx`: menu, HUD and the result card.

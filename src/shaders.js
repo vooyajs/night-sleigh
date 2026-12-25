@@ -427,6 +427,33 @@ export const gateMaterial = (shared) => material(shared, /* glsl */ `
     gl_FragColor = vec4(vec3(0.75, 0.9, 1.2) * line * gust * fade * vFade, 1.0);
   }`, glowing);
 
+// The glass of the menu's snow globe: clear face-on, bright at the rim, with the moon caught in it.
+export const globeMaterial = (shared) => material(shared, /* glsl */ `
+  varying vec3 vWorld, vNormal;
+  void main() { vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; vNormal = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * world; }`, /* glsl */ `
+  varying vec3 vWorld, vNormal;
+  void main() {
+    vec3 n = normalize(vNormal), v = normalize(cameraPosition - vWorld), r = reflect(-v, n);
+    float rim = pow(1.0 - abs(dot(n, v)), 3.0), moon = max(dot(r, uMoon), 0.0);
+    float front = gl_FrontFacing ? 1.0 : 0.0;
+    gl_FragColor = vec4(vec3(0.35, 0.5, 0.85) * rim * 0.45 + skyBase(r) * (0.03 + rim * 0.6) + MOONLIGHT * front * (pow(moon, 260.0) * 2.2 + pow(moon, 12.0) * 0.04), 1.0);
+  }`, { ...glowing, side: THREE.DoubleSide });
+
+// Snow drifting down inside the globe: points that fall and wrap, hidden outside the glass (radius) and under the snow (floor).
+export const flurryMaterial = (shared, radius, floor) => material(shared, /* glsl */ `
+  uniform float uTall; // canvas height in pixels
+  void main() {
+    float seed = hash1(position), radius = ${radius.toFixed(1)};
+    vec3 p = position;
+    p.y = mod(p.y + radius - uTime * (2.0 + seed * 3.0), radius * 2.0) - radius;
+    p.xz += sin(uTime * (0.6 + seed) + seed * 40.0) * 1.5;
+    vec4 view = modelViewMatrix * vec4(p, 1.0);
+    float inside = step(length(p), radius * 0.94) * step(${(floor + 2).toFixed(1)}, p.y);
+    gl_PointSize = min(inside * (0.25 + seed * 0.3) * length(modelMatrix[0].xyz) * projectionMatrix[1][1] * uTall * 0.5 / -view.z, 40.0);
+    gl_Position = projectionMatrix * view;
+  }`, /* glsl */ `
+  void main() { gl_FragColor = vec4(vec3(0.7, 0.82, 1.1) * smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)), 1.0); }`, { ...glowing, uniforms: { uTall: { value: 1080 } } });
+
 // Grass that sways, and lies down in the wake of a sleigh passing low overhead.
 export const grassMaterial = (shared) => material(shared, /* glsl */ `
   uniform vec3 uSleigh, uHeading;
