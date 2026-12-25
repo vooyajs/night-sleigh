@@ -12,30 +12,45 @@ const SEED = Number(new URLSearchParams(location.search).get("seed")) || Number(
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-/** The end-of-run picture: the view at that moment with the result written on it. */
-async function drawCard(shot, state) {
+/** The end-of-run picture: the view at that moment, framed, with the result written on it. */
+async function drawCard(shot, state, title) {
   const image = new Image();
   image.src = shot;
   await image.decode();
   const canvas = Object.assign(document.createElement("canvas"), { width: 1200, height: 630 }), pen = canvas.getContext("2d");
   const scale = Math.max(1200 / image.width, 630 / image.height);
   pen.drawImage(image, (1200 - image.width * scale) / 2, (630 - image.height * scale) / 2, image.width * scale, image.height * scale);
-  const shade = pen.createLinearGradient(0, 300, 0, 630);
+  const shade = pen.createLinearGradient(0, 200, 0, 630);
   shade.addColorStop(0, "rgba(5,10,28,0)");
-  shade.addColorStop(1, "rgba(5,10,28,0.9)");
+  shade.addColorStop(1, "rgba(5,10,28,0.94)");
   pen.fillStyle = shade;
   pen.fillRect(0, 0, 1200, 630);
-  pen.fillStyle = "#ffd58a";
-  pen.font = "italic 64px Georgia, serif";
-  pen.fillText("Night Sleigh", 56, 500);
-  pen.font = "500 44px Georgia, serif";
-  pen.fillText(`${state.score.toLocaleString("en")} points`, 56, 562);
-  pen.fillStyle = "#eef3ff";
-  pen.font = "22px system-ui, sans-serif";
-  pen.fillText(`${state.delivered} gifts · ${state.towns} towns · world ${SEED}`, 56, 600);
-  pen.textAlign = "right";
-  pen.fillText("The whole world is one Rust file · built with Vooya", 1144, 600);
-  return canvas.toDataURL("image/jpeg", 0.9);
+  pen.strokeStyle = "rgba(255,213,138,0.5)";
+  pen.lineWidth = 1.5;
+  pen.beginPath();
+  pen.roundRect(20, 20, 1160, 590, 14);
+  pen.moveTo(56, 562);
+  pen.lineTo(1144, 562);
+  pen.stroke();
+  const write = (text, x, y, font, color, align = "left", spacing = "0px") => {
+    Object.assign(pen, { font, fillStyle: color, textAlign: align, letterSpacing: spacing });
+    pen.fillText(text, x, y);
+  };
+  const serif = '"Iowan Old Style", "Palatino Linotype", Georgia, serif', small = "600 13px system-ui, sans-serif";
+  write("NIGHT SLEIGH", 56, 68, small, "#ffd58a", "left", "6px");
+  write(TODAY, 1144, 68, small, "rgba(238,243,255,0.75)", "right", "3px");
+  write(title, 56, 420, `italic 34px ${serif}`, "#eef3ff");
+  Object.assign(pen, { shadowColor: "rgba(255,170,60,0.8)", shadowBlur: 34 });
+  write(state.score.toLocaleString("en"), 52, 528, `500 108px ${serif}`, "#ffd58a");
+  pen.shadowBlur = 0;
+  [["WORLD", SEED], ["TOWNS", state.towns], ["GIFTS", state.delivered]].forEach(([label, value], index) => {
+    const x = 1144 - index * (index === 1 ? 250 : 190);
+    write(String(value), x, 506, `500 44px ${serif}`, "#eef3ff", "right");
+    write(label, x, 534, small, "rgba(238,243,255,0.6)", "right", "4px");
+  });
+  write("POINTS BEFORE SUNRISE", 56, 592, small, "rgba(238,243,255,0.6)", "left", "4px");
+  write("The whole world is one Rust file · built with Vooya", 1144, 592, "13px system-ui, sans-serif", "rgba(238,243,255,0.6)", "right", "1px");
+  return canvas.toDataURL("image/jpeg", 0.92);
 }
 
 export function App() {
@@ -68,7 +83,7 @@ export function App() {
   const over = state?.over ?? false;
   useEffect(() => {
     if (!over) return void setCard(null);
-    const timer = setTimeout(() => drawCard(scene.current.capture(), store.getSnapshot()).then(setCard), 1400);
+    const timer = setTimeout(() => drawCard(scene.current.capture(), store.getSnapshot(), store.getSnapshot().lives > 0 ? "Sunrise" : "The night is over").then(setCard), 1400);
     return () => clearTimeout(timer);
   }, [over, store]);
 
@@ -94,7 +109,6 @@ export function App() {
       </div>
       {playing && status.lock && !over && <div className="cue">Drop now{!TOUCH && <> · <kbd>Space</kbd></>}</div>}
       {playing && status.danger > 0.45 && <div className="cue warn">Pull up</div>}
-      {playing && !over && status.glass > 0.35 && status.danger <= 0.45 && <div className="cue frost">The glass of the globe</div>}
       {toast && playing && (
         <div key={toast.id} className={`toast kind${toast.kind}`}>
           {PRAISE[toast.kind]}{toast.kind !== 4 && toast.points > 0 && <b>+{toast.points}</b>}
@@ -103,8 +117,7 @@ export function App() {
       {over && (
         <div className="over">
           <h1>{state.lives > 0 ? "Sunrise" : "The night is over"}</h1>
-          <p>{state.score.toLocaleString("en")} points · {state.delivered} gifts · {state.towns} towns</p>
-          {card && <img src={card} alt="Your night" />}
+          <figure className={card ? "card dealt" : "card"}>{card && <img src={card} alt={`${state.score} points, ${state.delivered} gifts, ${state.towns} towns`} />}</figure>
           <nav>
             <button onClick={() => { scene.current.restart(); setCopied(false); }}>Fly again</button>
             {card && <a className="ghost" href={card} download={`night-sleigh-${SEED}.jpg`}>Save card</a>}

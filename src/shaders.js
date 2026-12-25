@@ -555,11 +555,11 @@ export const aimMaterial = (shared) => material(shared, /* glsl */ `
 // The final pass: speed blur toward the edges, filmic tone curve, a cool-shadow
 // warm-highlight grade, vignette and grain.
 export const gradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBoost: { value: 0 }, uFlash: { value: 0 }, uDanger: { value: 0 }, uGlass: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBoost: { value: 0 }, uFlash: { value: 0 }, uDanger: { value: 0 } },
   vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uBoost, uFlash, uDanger, uGlass;
+    uniform float uTime, uBoost, uFlash, uDanger;
     varying vec2 vUv;
     vec3 filmic(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     void main() {
@@ -578,7 +578,6 @@ export const gradeShader = {
       color = filmic(color);
       color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.12);
       color *= 1.0 - edge * 0.95;
-      color = mix(color, vec3(0.78, 0.88, 1.0), uGlass * smoothstep(0.03, 0.42, edge) * 0.8); // frost creeps in near the glass of the globe
       color += vec3(0.55, 0.04, 0.02) * uDanger * smoothstep(0.08, 0.5, edge) * (0.7 + 0.3 * sin(uTime * 12.0));
       color += (fract(sin(dot(vUv * 913.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.028;
       gl_FragColor = vec4(pow(max(color, 0.0), vec3(1.0 / 2.2)), 1.0);

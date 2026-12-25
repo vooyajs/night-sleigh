@@ -13,8 +13,6 @@ const GRAVITY: f32 = 32.0;
 const NIGHT: f32 = 180.0;
 /// Height between one level pool of a river and the next, in metres.
 const POOL: f32 = 10.0;
-/// The world is the inside of a snow globe: how far its glass stands from the first town, in metres.
-const GLOBE: f32 = 3600.0;
 /// How near the middle of a star ring the sleigh must pass.
 const GATE: f32 = 18.0;
 /// Most spray particles alive at once.
@@ -292,8 +290,6 @@ pub struct Flight {
     /// Seconds left of the burst of speed from a star ring.
     surge: f32,
     skimming: bool,
-    /// The middle of the globe on the ground: the first town.
-    heart: [f32; 2],
     passed: HashSet<(i32, i32)>,
     gates: HashMap<(i32, i32), Option<[f32; 3]>>,
     puffs: HashMap<(i32, i32), Vec<[f32; 4]>>,
@@ -351,7 +347,6 @@ impl Default for Flight {
             left: NIGHT,
             surge: 0.0,
             skimming: false,
-            heart: [town[0], town[2]],
             passed: HashSet::new(),
             gates: HashMap::new(),
             puffs: HashMap::new(),
@@ -428,12 +423,6 @@ impl Flight {
             }
         }
         worst.clamp(0.0, 1.0)
-    }
-
-    /// How near the glass of the globe is, 0..1: its wall, or its top at the ceiling.
-    fn glass(&self) -> f32 {
-        let out = (self.position[0] - self.heart[0]).hypot(self.position[2] - self.heart[1]);
-        smooth((out - (GLOBE - 700.0)) / 700.0).max(smooth((self.position[1] - (CEILING - 120.0)) / 120.0))
     }
 
     fn surface_at(&mut self, x: f32, z: f32) -> (f32, f32) {
@@ -548,13 +537,6 @@ impl Flight {
             self.position[axis] += forward[axis] * self.speed * dt;
         }
         self.position[1] = self.position[1].min(CEILING);
-        // Near the glass the sleigh is turned back toward the middle of the globe.
-        let (home_x, home_z) = (self.heart[0] - self.position[0], self.heart[1] - self.position[2]);
-        let wall = smooth((home_x.hypot(home_z) - (GLOBE - 500.0)) / 500.0);
-        if wall > 0.0 {
-            let off = home_x.atan2(home_z) - self.yaw;
-            self.yaw += off.sin().atan2(off.cos()).clamp(-1.0, 1.0) * wall * 2.5 * dt;
-        }
         self.shield = (self.shield - dt).max(0.0);
         let [x, y, z] = self.position;
         let (cx, cz) = chunk_of(x, z);
@@ -629,9 +611,7 @@ impl Flight {
             for dx in -6..=6 {
                 let (kx, kz) = (cx + dx, cz + dz);
                 let done = self.done(kx, kz);
-                let heart = self.heart;
-                // Only towns well inside the glass can be reached.
-                let Some(place) = self.site(kx, kz).filter(|place| done < 3 && (place[0] - heart[0]).hypot(place[2] - heart[1]) < GLOBE - 600.0) else { continue };
+                let Some(place) = self.site(kx, kz).filter(|_| done < 3) else { continue };
                 // Towns ahead are preferred over ones just flown past.
                 let (away_x, away_z) = (place[0] - self.position[0], place[2] - self.position[2]);
                 let facing = (away_x * self.yaw.sin() + away_z * self.yaw.cos()) / away_x.hypot(away_z).max(1.0);
@@ -890,7 +870,7 @@ impl Flight {
     /// Fly for `dt` seconds. `turn` and `climb` are in -1..1. Returns
     /// `[x, y, z, yaw, pitch, roll, speed,
     ///   has_target, ring_x, ring_y, ring_z, ring_index,
-    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield, night, surge, glass,
+    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield, night, surge,
     ///   gift_count, (x, y, z, color)..., event_count, (kind, x, y, z, points)...]`.
     /// The target is the next ring of the nearest unfinished town; the aim is
     /// where a gift dropped this instant would land. `snowfall` (0..1) is how
@@ -899,8 +879,7 @@ impl Flight {
     /// `shield` counts down the seconds of protection after a respawn.
     /// `night` runs from 0 (deep night) to 1 (sunrise, which ends the run; the
     /// sleigh then sails on by itself). A `dt` of zero holds everything still.
-    /// `surge` fades from 1 to 0 after a star ring. `glass` (0..1) is how near
-    /// the wall or top of the snow globe is; the wall turns the sleigh back.
+    /// `surge` fades from 1 to 0 after a star ring.
     /// Event kinds: 1 ring hit, 2 miss, 3 town complete, 4 crash (points = lives
     /// left), 5 last sleigh lost, 6 sunrise (points = final score for both),
     /// 7 star ring (at the ring), 8 touched water.
@@ -954,7 +933,7 @@ impl Flight {
             None => out.extend([0.0; 5]),
         }
         out.extend(self.aim());
-        out.extend([snowfall(x, y, z), self.danger(), if self.lives == 0 { 1.0 } else { self.down }, self.shield, 1.0 - self.left / NIGHT, self.surge / 2.5, self.glass()]);
+        out.extend([snowfall(x, y, z), self.danger(), if self.lives == 0 { 1.0 } else { self.down }, self.shield, 1.0 - self.left / NIGHT, self.surge / 2.5]);
         out.push(self.gifts.len() as f32);
         for gift in &self.gifts {
             out.extend([gift.position[0], gift.position[1], gift.position[2], gift.color]);

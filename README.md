@@ -18,9 +18,7 @@ The whole world is one Rust file, `src/Flight.rs`, imported into a React app as 
 
 Each town has three rings, hit in order; the golden one is next. Consecutive hits build a combo. Touching the ground costs one of three sleighs.
 
-Water is safe: skim a lake or river and the sleigh throws up spray. Fly through a swirl of wind for a sonic boom, a burst of speed and 50 points. Rivers step down in pools and short falls to the lakes.
-
-The world is the inside of a snow globe: its glass turns the sleigh back at the edge. Fly low over a meadow and the grass bends in your wake.
+Water is safe: skim a lake or river and the sleigh throws up spray. Fly through a swirl of wind for a sonic boom, a burst of speed and 50 points. Rivers step down in pools and short falls to the lakes. Fly low over a meadow and the grass bends in your wake.
 
 A run lasts three minutes, from deep night to sunrise. Everyone flies the same land each day; `?seed=` picks another.
 
