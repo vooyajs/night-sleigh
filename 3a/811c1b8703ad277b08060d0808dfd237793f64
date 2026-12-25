@@ -1,0 +1,30 @@
+src/App.jsx
+  s_96cabab5dd0a24::t_dcc7a2dd33766e 131-141
+src/scene.js
+  s_96cabab5dd0a24::t_dcc7a2dd33766e 10,57-58,192-194,577,579-580,595,608
+  s_96cabab5dd0a24::t_f032cfa01904d8 191
+src/shaders.js
+  s_96cabab5dd0a24::t_dcc7a2dd33766e 430-437,440-456
+  s_96cabab5dd0a24::t_f032cfa01904d8 438-439
+src/styles.css
+  s_96cabab5dd0a24::t_dcc7a2dd33766e 53-76
+src/globe.js
+  s_96cabab5dd0a24::t_b3df07779f3e6c 1,3-10,13-14,17-37,39-58,60-65,68-74
+  s_96cabab5dd0a24::t_f032cfa01904d8 2,11-12,15-16,38,59,66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "3a811c1b8703ad277b08060d0808dfd237793f64",
+  "prompts": {},
+  "sessions": {
+    "s_96cabab5dd0a24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fe0cb26-8125-47c8-bf09-cae2a2c14aa8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    }
+  }
+}
