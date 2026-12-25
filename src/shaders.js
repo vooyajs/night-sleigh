@@ -410,19 +410,21 @@ export const sprayMaterial = (shared) => material(shared, /* glsl */ `
   varying vec3 vColor;
   void main() { gl_FragColor = vec4(vColor * pow(max(1.0 - length(vUv), 0.0), 1.5), 1.0); }`, { ...glowing, uniforms: { uPixel: shared.uPixel } });
 
-// A star ring in the sky, drawn on a quad that faces the camera.
+// A star ring in the sky: a swirl of wind drawn on a quad that faces the camera.
 export const gateMaterial = (shared) => material(shared, /* glsl */ `
   varying vec2 vAt;
   varying float vFade;
-  void main() { vAt = position.xy; vFade = 0.55 * (1.0 - fogAmount(modelMatrix[3].xyz)) * (1.0 - smoothstep(900.0, 1700.0, distance(cameraPosition, modelMatrix[3].xyz))); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+  void main() { vAt = position.xy; vFade = 0.7 * (1.0 - fogAmount(modelMatrix[3].xyz)) * (1.0 - smoothstep(900.0, 1700.0, distance(cameraPosition, modelMatrix[3].xyz))); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, /* glsl */ `
   varying vec2 vAt;
   varying float vFade;
   void main() {
-    float r = length(vAt), turn = atan(vAt.y, vAt.x);
-    float ring = exp(-pow((r - 0.8) * 14.0, 2.0)) * 2.2 + exp(-pow((r - 0.8) * 4.0, 2.0)) * 0.25;
-    float points = pow(max(cos(turn * 4.0 + uTime * 0.8), 0.0), 30.0) * exp(-abs(r - 0.8) * 5.0);
-    float dust = smoothstep(0.8, 0.95, texture2D(uNoise, vec2(turn * 0.5, r * 0.4 - uTime * 0.06)).b) * smoothstep(0.8, 0.3, r) * 0.5;
-    gl_FragColor = vec4((vec3(0.6, 0.85, 1.6) * (ring + dust) + vec3(1.6, 1.4, 0.9) * points * 2.0) * (0.85 + 0.15 * sin(uTime * 5.0)) * vFade, 1.0);
+    // A swirl of wind: thin broken streaks winding in toward the middle, with no edge.
+    float r = length(vAt), turn = atan(vAt.y, vAt.x) / 6.2832;
+    float lane = (r + turn * 0.16) * 6.0, row = floor(lane);
+    float line = exp(-pow((fract(lane) - 0.5) * 7.0, 2.0));
+    float gust = smoothstep(0.5, 0.78, texture2D(uNoise, vec2(turn * 2.0 + uTime * (0.1 + 0.03 * row) + row * 0.37, row * 0.11)).g);
+    float fade = smoothstep(0.12, 0.35, r) * smoothstep(1.0, 0.55, r);
+    gl_FragColor = vec4(vec3(0.75, 0.9, 1.2) * line * gust * fade * vFade, 1.0);
   }`, glowing);
 
 // Grass that sways, and lies down in the wake of a sleigh passing low overhead.
@@ -526,11 +528,11 @@ export const aimMaterial = (shared) => material(shared, /* glsl */ `
 // The final pass: speed blur toward the edges, filmic tone curve, a cool-shadow
 // warm-highlight grade, vignette and grain.
 export const gradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBoost: { value: 0 }, uFlash: { value: 0 }, uDanger: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBoost: { value: 0 }, uFlash: { value: 0 }, uDanger: { value: 0 }, uGlass: { value: 0 } },
   vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uBoost, uFlash, uDanger;
+    uniform float uTime, uBoost, uFlash, uDanger, uGlass;
     varying vec2 vUv;
     vec3 filmic(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     void main() {
@@ -549,6 +551,7 @@ export const gradeShader = {
       color = filmic(color);
       color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.12);
       color *= 1.0 - edge * 0.95;
+      color = mix(color, vec3(0.78, 0.88, 1.0), uGlass * smoothstep(0.03, 0.42, edge) * 0.8); // frost creeps in near the glass of the globe
       color += vec3(0.55, 0.04, 0.02) * uDanger * smoothstep(0.08, 0.5, edge) * (0.7 + 0.3 * sin(uTime * 12.0));
       color += (fract(sin(dot(vUv * 913.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.028;
       gl_FragColor = vec4(pow(max(color, 0.0), vec3(1.0 / 2.2)), 1.0);

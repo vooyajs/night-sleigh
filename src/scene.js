@@ -433,7 +433,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     const before = performance.now();
     const frame = store.frame(playing ? dt : 0, steer.turn, steer.climb, boosting);
     cost += (performance.now() - before - cost) * 0.05;
-    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, night, surge, giftCount] = frame;
+    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, night, surge, glass, giftCount] = frame;
     const boost = THREE.MathUtils.clamp((speed - 70) / 85, 0, 1);
 
     sleigh.group.position.set(x, y, z);
@@ -470,12 +470,13 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     grade.uniforms.uBoost.value = boost + surge * 0.7;
     grade.uniforms.uFlash.value = flash;
     grade.uniforms.uDanger.value = down > 0 || over ? 0 : danger;
+    grade.uniforms.uGlass.value = glass;
     shared.uDawn.value = THREE.MathUtils.smoothstep(night, 0.5, 1);
     audio.wind(speed);
     shared.uSnow.value += (0.2 + 0.8 * snowfall - shared.uSnow.value) * Math.min(dt, 1);
 
     // Ribbons of light and glitter off the runners.
-    if (down <= 0) sleigh.tails.forEach((tail, index) => {
+    if (down <= 0 && playing) sleigh.tails.forEach((tail, index) => {
       const trail = trails[index];
       trail.at.copyWithin(6, 0); trail.side.copyWithin(6, 0); trail.birth.copyWithin(4, 0);
       sleigh.group.localToWorld(point.set(...tail));
@@ -491,7 +492,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     gifts.forEach((mesh, index) => {
       mesh.visible = index < giftCount;
       if (!mesh.visible) return;
-      const at = 22 + index * 4;
+      const at = 23 + index * 4;
       mesh.position.set(frame[at], frame[at + 1], frame[at + 2]);
       mesh.material = giftMaterials[frame[at + 3] % WRAPS.length];
       mesh.rotation.x += dt * 4; mesh.rotation.z += dt * 3;
@@ -507,7 +508,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
       const [tx, ty, tz] = party[Math.floor(Math.random() * party.length)];
       burst([tx + (Math.random() - 0.5) * 80, ty + 70 + Math.random() * 60, tz + (Math.random() - 0.5) * 80], 200, 40, FIREWORKS[Math.floor(Math.random() * FIREWORKS.length)], { life: 2.2, size: 0.9 });
     }
-    let offset = 22 + giftCount * 4;
+    let offset = 23 + giftCount * 4;
     for (let index = 0, events = frame[offset++]; index < events; index++, offset += 5) {
       const [kind, ex, ey, ez, points] = frame.subarray(offset, offset + 5), at = [ex, ey + 1, ez];
       const chunk = chunks.get(`${Math.floor(ex / CHUNK)},${Math.floor(ez / CHUNK)}`);
@@ -576,7 +577,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     if (now - reported > 120) {
       reported = now;
       marker.lastChild.textContent = `${Math.round(away)} m`;
-      onStatus({ ready: started, danger: down > 0 || over ? 0 : danger, speed, altitude: y, cost, fps: 1000 / pace, lock, ring: hasTarget ? ringIndex : -1 });
+      onStatus({ ready: started, glass, danger: down > 0 || over ? 0 : danger, speed, altitude: y, cost, fps: 1000 / pace, lock, ring: hasTarget ? ringIndex : -1 });
     }
   }
   id = requestAnimationFrame(loop);
@@ -594,10 +595,9 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     dispose,
     restart,
     mute: audio.mute,
-    /** Begin play. Call from a click or tap: sound and the tilt sensor both need one. */
-    start() {
-      playing = true;
-      tilt.zero = null;
+    /** Begin play after `delay` ms. Call from a click or tap: sound and the tilt sensor both need one. */
+    start(delay = 0) {
+      setTimeout(() => { playing = true; tilt.zero = null; }, delay);
       audio.start();
       globalThis.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
     },

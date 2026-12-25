@@ -43,7 +43,9 @@ export function App() {
   const [store, setStore] = useState(null);
   const [status, setStatus] = useState({ ready: false, ring: -1 });
   const [toast, setToast] = useState(null);
-  const [playing, setPlaying] = useState(false);
+  const [phase, setPhase] = useState("menu"); // menu, then enter (the camera dives into the globe), then play
+  const [mist, setMist] = useState(false);
+  const playing = phase === "play";
   const [muted, setMuted] = useState(false);
   const [stars, setStars] = useState(null);
   const [card, setCard] = useState(null);
@@ -70,7 +72,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [over, store]);
 
-  const fly = () => { scene.current.start(); setPlaying(true); };
+  const fly = () => { scene.current.start(1100); setPhase("enter"); setMist(true); setTimeout(() => setPhase("play"), 1100); };
   const copy = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}?seed=${SEED}`).then(() => setCopied(true));
   const combo = state?.combo ?? 0, left = state?.left ?? 180;
   return (
@@ -92,6 +94,7 @@ export function App() {
       </div>
       {playing && status.lock && !over && <div className="cue">Drop now{!TOUCH && <> · <kbd>Space</kbd></>}</div>}
       {playing && status.danger > 0.45 && <div className="cue warn">Pull up</div>}
+      {playing && !over && status.glass > 0.35 && status.danger <= 0.45 && <div className="cue frost">The glass of the globe</div>}
       {toast && playing && (
         <div key={toast.id} className={`toast kind${toast.kind}`}>
           {PRAISE[toast.kind]}{toast.kind !== 4 && toast.points > 0 && <b>+{toast.points}</b>}
@@ -120,9 +123,13 @@ export function App() {
       )}
       {playing && <button className="mute" onClick={() => setMuted(scene.current.mute())}>{muted ? "Sound off" : "Sound on"}</button>}
       {!playing && (
-        <div className={`menu ${status.ready ? "ready" : ""}`}>
-          <h1>Night Sleigh</h1>
-          <p>Three minutes until sunrise. Three rings in every town.</p>
+        <div className={`menu ${status.ready ? "ready" : ""} ${phase}`}>
+          <div className="globe"><i /></div>
+          <div className="stand" />
+          <header>
+            <h1>Night Sleigh</h1>
+            <p>Three minutes until sunrise. Three rings in every town.</p>
+          </header>
           <button disabled={!status.ready} onClick={fly}>{status.ready ? "Fly" : "Waking the reindeer…"}</button>
           <small>{TOUCH ? "Tilt to steer · tap to drop a gift · hold to boost" : "A D turn · W S climb and dive · Shift boost · Space drop a gift"}</small>
           <small>World {SEED}: everyone flies the same land today</small>
@@ -130,6 +137,7 @@ export function App() {
           <a href={github([SOURCE, "blob", "main", "src", "Flight.rs"].join("/"))} target="_blank" rel="noreferrer">This whole world is one Rust file · read it</a>
         </div>
       )}
+      {mist && <div className="mist" onAnimationEnd={() => setMist(false)} />}
     </main>
   );
 }

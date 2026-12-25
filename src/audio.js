@@ -64,7 +64,7 @@ export function createAudio() {
     drop: () => voice("noise", 1800, 0.18, 0.15),
     crash() { voice("noise", 180, 1.1, 0.9); voice("sawtooth", 60, 0.7, 0.4); },
     boom() { voice("noise", 90, 1.6, 1.0); voice("sine", 48, 1.2, 0.8); voice("noise", 2400, 0.25, 0.3); },
-    splash: () => voice("noise", 1100, 0.5, 0.35),
+    splash: () => voice("noise", 700, 0.45, 0.07),
     firework(delay) { voice("noise", 700, 0.9, 0.3, delay); voice("sine", 90, 0.5, 0.3, delay); },
     mute() { muted = !muted; if (out) out.gain.value = muted ? 0 : 0.6; return muted; },
     dispose: () => context?.close(),

@@ -33,10 +33,24 @@ kbd { font: inherit; font-size: 10.5px; padding: 2px 6px; margin-right: 3px; bor
 .toast.kind3 b { color: #fff; }
 @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 24px) scale(0.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.06); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -46px) scale(1); } }
 
-.menu { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: #050a1c; transition: background 1.4s ease; }
-.menu.ready { background: radial-gradient(closest-side, rgba(5, 10, 28, 0.72), rgba(5, 10, 28, 0.2)); }
+/* The menu shows the world inside a snow globe: a round window onto the live scene, on a stand. */
+.menu { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 10px; padding: 4vh 24px 3vh; text-align: center; --size: min(44vh, 78vw); }
+.menu > * { position: relative; }
+.menu header { align-self: start; }
+.globe { position: fixed !important; left: 50%; top: 47%; width: var(--size); height: var(--size); border-radius: 50%; transform: translate(-50%, -50%); background: #050a1c; transition: background 1.4s ease, transform 1.1s cubic-bezier(0.6, 0, 0.9, 0.4);
+  box-shadow: 0 0 70px rgba(120, 170, 255, 0.3), 0 0 0 200vmax #050a1c, inset 0 0 0 1px rgba(210, 228, 255, 0.5), inset 0 0 50px 6px rgba(150, 190, 255, 0.3), inset -16px -22px 60px rgba(5, 10, 28, 0.55); }
+.ready .globe { background: transparent; }
+.globe i { position: absolute; left: 15%; top: 9%; width: 36%; height: 20%; border-radius: 50%; transform: rotate(-30deg); background: radial-gradient(closest-side, rgba(255, 255, 255, 0.4), transparent); }
+.stand { position: fixed !important; left: 50%; top: calc(47% + var(--size) * 0.47); width: calc(var(--size) * 0.62); height: calc(var(--size) * 0.11); transform: translateX(-50%); clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%); background: linear-gradient(#d9b06a, #7a5524 45%, #2c1c0b); }
+.enter .globe { transform: translate(-50%, -50%) scale(8); }
+.enter > :not(.globe) { opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+/* Cloud closes over the view while the camera passes through the glass. */
+.mist { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(#eef3ff, #9db2e2); animation: mist 2.1s ease-in-out forwards; }
+@keyframes mist { 0% { opacity: 0; } 45%, 56% { opacity: 1; } 100% { opacity: 0; } }
+.cue.frost { top: 56%; color: #dbe8ff; text-shadow: 0 0 16px rgba(150, 190, 255, 0.9); }
+@media (max-height: 560px) { .menu small { display: none; } }
 .menu h1 { margin: 0; font: italic 400 clamp(44px, 9vw, 76px)/1 "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: var(--gold); text-shadow: 0 0 40px rgba(255, 180, 80, 0.5); }
-.menu p { margin: 0 0 10px; letter-spacing: 0.08em; opacity: 0.85; }
+.menu p { margin: 8px 0 0; letter-spacing: 0.08em; opacity: 0.85; }
 .menu small { opacity: 0.6; letter-spacing: 0.06em; }
 .menu a { color: var(--gold); font-size: 13px; letter-spacing: 0.06em; text-decoration: none; border-bottom: 1px solid rgba(255, 213, 138, 0.4); margin-top: 6px; }
 button, .ghost { font: inherit; font-size: 12px; letter-spacing: 0.28em; text-transform: uppercase; color: #050a1c; background: var(--gold); border: 1px solid var(--gold); border-radius: 999px; padding: 12px 26px; cursor: pointer; text-decoration: none; }
