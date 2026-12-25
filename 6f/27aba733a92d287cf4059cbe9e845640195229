@@ -1,0 +1,29 @@
+src/Flight.rs
+  s_96cabab5dd0a24::t_00683e92534df8 614,873,882,936
+src/shaders.js
+  s_96cabab5dd0a24::t_00683e92534df8 558,562
+src/scene.js
+  s_96cabab5dd0a24::t_00683e92534df8 442,500,516,587
+README.md
+  s_96cabab5dd0a24::t_00683e92534df8 21
+src/App.jsx
+  s_96cabab5dd0a24::t_897483dad572d7 15-16,23,25,28-53,86,120
+src/styles.css
+  s_96cabab5dd0a24::t_897483dad572d7 73-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "6f27aba733a92d287cf4059cbe9e845640195229",
+  "prompts": {},
+  "sessions": {
+    "s_96cabab5dd0a24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fe0cb26-8125-47c8-bf09-cae2a2c14aa8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    }
+  }
+}
