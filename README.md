@@ -4,7 +4,7 @@ A small 3D flight game built to show Vooya (the `vooyajs/vooya` repository): fly
 
 ![Night Sleigh](preview.jpg)
 
-The whole world is one Rust file, `src/Flight.rs`, imported into a React app as a Vooya Store and compiled to WebAssembly by the Vite plugin: terrain, moon shadows, rivers, forests, towns, clouds, flight, gift ballistics, crashes and scoring. `three.js` only draws the typed arrays that Rust returns (`voo::Buffer<f32>` becomes a `Float32Array`).
+The whole world is one Rust file, `src/Flight.rs`, imported into a React app as a Vooya Store and compiled to WebAssembly by the Vite plugin: terrain, moon shadows, rivers, lakes, forests, meadows, towns, clouds, flight, gift ballistics, crashes, scoring, and the spray particles the sleigh kicks up. `three.js` only draws the typed arrays that Rust returns (`voo::Buffer<f32>` becomes a `Float32Array`).
 
 ## Play
 
@@ -17,6 +17,8 @@ The whole world is one Rust file, `src/Flight.rs`, imported into a React app as 
 | `R` | fly again after the run ends |
 
 Each town has three rings, hit in order; the golden one is next. Consecutive hits build a combo. Touching the ground costs one of three sleighs.
+
+Water is safe: skim a lake or river and the sleigh throws up spray. Fly through a white star ring for a sonic boom, a burst of speed and 50 points. Fly low over a meadow and the grass bends in your wake.
 
 A run lasts three minutes, from deep night to sunrise. Everyone flies the same land each day; `?seed=` picks another.
 

@@ -3,7 +3,7 @@ import { createFlightStore } from "./Flight.rs";
 import { createScene } from "./scene.js";
 
 const idle = () => () => {};
-const PRAISE = { 1: "Delivered", 2: "Missed", 3: "Town complete", 4: "Sleigh down" };
+const PRAISE = { 1: "Delivered", 2: "Missed", 3: "Town complete", 4: "Sleigh down", 7: "Sonic boom" };
 const REPO = "vooyajs/vooya", SOURCE = "vooyajs/night-sleigh";
 const github = (path) => `https://github.com/${path}`;
 // Everyone flies the same land each day; ?seed= picks another.
@@ -58,7 +58,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!store) return undefined;
-    scene.current = createScene(canvas.current, store, { marker: marker.current, onStatus: setStatus, onEvent: (event) => event.kind < 5 && setToast(event) });
+    scene.current = createScene(canvas.current, store, { marker: marker.current, onStatus: setStatus, onEvent: (event) => PRAISE[event.kind] && setToast(event) });
     return scene.current.dispose;
   }, [store]);
 

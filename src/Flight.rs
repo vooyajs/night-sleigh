@@ -1,6 +1,6 @@
 //! The whole world of Night Sleigh: land, moon shadows, forests, towns, clouds,
 //! flight, gift ballistics and scoring. three.js only draws the buffers below.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicU32, Ordering};
 use vooya as voo;
@@ -11,6 +11,10 @@ const CEILING: f32 = 900.0;
 const GRAVITY: f32 = 32.0;
 /// A run lasts from deep night to sunrise, in seconds.
 const NIGHT: f32 = 180.0;
+/// How near the middle of a star ring the sleigh must pass.
+const GATE: f32 = 18.0;
+/// Most spray particles alive at once.
+const MOTES: usize = 1800;
 /// Which world this is; every noise and placement below is mixed with it.
 static SEED: AtomicU32 = AtomicU32::new(0);
 /// Where the moon hangs, in radians: compass angle and height above the horizon.
@@ -85,8 +89,9 @@ fn ridged(x: f32, z: f32, salt: u32, octaves: u32) -> f32 {
     sum / (1.0 - weight * 2.0)
 }
 
-/// Frozen lakes at height zero, rolling snowfields, and ridged ranges up to
-/// about 700 m, as `(height, river)`. `river` is 0..1 where a stream runs: it
+/// Lakes at height zero, rolling snowfields, and ridged ranges up to about
+/// 700 m, as `(height, water)`. `water` is 0..1 on open water: the deep middle
+/// of a lake, or a stream. A stream it
 /// follows one contour of a broad noise field and cuts its own valley through
 /// the lowlands; it never climbs the ranges. `fine` adds the small octaves; moon shadows
 /// only need the bulk.
@@ -102,11 +107,12 @@ fn land(x: f32, z: f32, fine: bool) -> (f32, f32) {
     }
     let line = (fbm(x * 0.00045, z * 0.00045, 110, 3) - 0.5).abs();
     let low = smooth((150.0 - height) / 60.0);
-    let river = smooth(1.0 - line / 0.007) * low;
+    let river = smooth(1.0 - line / 0.011) * low;
     if height > 0.0 {
         height = height * (1.0 - 0.4 * smooth(1.0 - line / 0.07) * low) - river * 5.0;
     }
-    (height.max(0.0), if height > 0.5 { river } else { 0.0 })
+    // Lakes are open water where they are deep, and frozen along the shore.
+    (height.max(0.0), if height > 0.5 { river } else { smooth((-height - 3.0) / 8.0) })
 }
 
 fn raw_height(x: f32, z: f32, fine: bool) -> f32 {
@@ -116,6 +122,33 @@ fn raw_height(x: f32, z: f32, fine: bool) -> f32 {
 /// How bare of snow the ground is, 0..1: some sheltered lowlands are thawed to dark heath and frosted grass.
 fn thaw(x: f32, z: f32, height: f32) -> f32 {
     smooth((fbm(x * 0.0007, z * 0.0007, 150, 3) - 0.5) / 0.08) * smooth((170.0 - height) / 70.0)
+}
+
+/// The cloud puffs over a chunk, as `[x, y, z, radius]`.
+fn puffs_of(cx: i32, cz: i32) -> Vec<[f32; 4]> {
+    let mut out = Vec::new();
+    for index in 0..7 {
+        let x = (cx as f32 + unit(cx, cz, 3000 + index)) * CHUNK;
+        let z = (cz as f32 + unit(cx, cz, 3100 + index)) * CHUNK;
+        if fbm(x * 0.0011, z * 0.0011, 90, 3) < 0.56 {
+            continue;
+        }
+        let radius = 60.0 + unit(cx, cz, 3200 + index) * 70.0;
+        let y = (300.0 + unit(cx, cz, 3300 + index) * 150.0).max(raw_height(x, z, false) + radius * 0.7 + 25.0);
+        out.push([x, y, z, radius]);
+    }
+    out
+}
+
+/// A star ring hangs in the air over one in five of the chunks that have no town.
+fn gate_of(cx: i32, cz: i32) -> Option<[f32; 3]> {
+    if hash(cx, cz, 50) % 5 != 0 || survey(cx, cz).is_some() {
+        return None;
+    }
+    let x = (cx as f32 + 0.3 + unit(cx, cz, 51) * 0.4) * CHUNK;
+    let z = (cz as f32 + 0.3 + unit(cx, cz, 52) * 0.4) * CHUNK;
+    let top = [(0.0, 0.0), (40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)].iter().map(|(dx, dz)| raw_height(x + dx, z + dz, true)).fold(0.0, f32::max);
+    Some([x, (top + 40.0 + unit(cx, cz, 53) * 50.0).min(CEILING - 40.0), z])
 }
 
 /// How hard it snows at a spot, 0..1: flurries drift in broad bands and thicken with altitude.
@@ -218,6 +251,18 @@ struct Gift {
     color: f32,
 }
 
+/// One particle of spray. Kinds: 0 water, 1 cloud wisp, 2 snow dust, 3 grass.
+struct Mote {
+    position: [f32; 3],
+    velocity: [f32; 3],
+    age: f32,
+    life: f32,
+    size: f32,
+    kind: f32,
+    /// Water spray ends when it falls back to this height.
+    floor: f32,
+}
+
 pub struct Flight {
     position: [f32; 3],
     yaw: f32,
@@ -233,6 +278,14 @@ pub struct Flight {
     over: bool,
     /// Seconds of night left.
     left: f32,
+    /// Seconds left of the burst of speed from a star ring.
+    surge: f32,
+    skimming: bool,
+    passed: HashSet<(i32, i32)>,
+    gates: HashMap<(i32, i32), Option<[f32; 3]>>,
+    puffs: HashMap<(i32, i32), Vec<[f32; 4]>>,
+    motes: Vec<Mote>,
+    dice: u32,
     gifts: Vec<Gift>,
     surveyed: HashMap<(i32, i32), Option<Place>>,
     progress: HashMap<(i32, i32), u8>,
@@ -283,6 +336,13 @@ impl Default for Flight {
             shield: 0.0,
             over: false,
             left: NIGHT,
+            surge: 0.0,
+            skimming: false,
+            passed: HashSet::new(),
+            gates: HashMap::new(),
+            puffs: HashMap::new(),
+            motes: Vec::new(),
+            dice: 0x9E37_79B9,
             gifts: Vec::new(),
             surveyed: HashMap::new(),
             progress: HashMap::new(),
@@ -347,19 +407,122 @@ impl Flight {
         let mut worst = 0.0f32;
         for step in 0..4 {
             let reach = self.speed * 0.4 * step as f32;
-            let clear = self.position[1] + forward[1] * reach - self.height(self.position[0] + forward[0] * reach, self.position[2] + forward[2] * reach);
-            worst = worst.max(1.0 - clear / 30.0);
+            let (floor, _) = self.surface_at(self.position[0] + forward[0] * reach, self.position[2] + forward[2] * reach);
+            // A lake is safe to touch, so it is no danger; a river is narrow and its banks are not.
+            if floor > 0.01 {
+                worst = worst.max(1.0 - (self.position[1] + forward[1] * reach - floor) / 30.0);
+            }
         }
         worst.clamp(0.0, 1.0)
     }
 
+    fn surface_at(&mut self, x: f32, z: f32) -> (f32, f32) {
+        let (cx, cz) = chunk_of(x, z);
+        let place = self.site(cx, cz);
+        surface(x, z, place)
+    }
+
+    /// A random number in 0..1.
+    fn die(&mut self) -> f32 {
+        self.dice ^= self.dice << 13;
+        self.dice ^= self.dice >> 17;
+        self.dice ^= self.dice << 5;
+        (self.dice >> 8) as f32 / 16_777_216.0
+    }
+
+    /// What the sleigh stirs up: a wake of spray when it skims water, snow dust
+    /// or grass when it flies low over land, wisps when it is inside a cloud.
+    fn stir(&mut self, dt: f32) {
+        let ([x, y, z], forward, pace) = (self.position, self.forward(), self.speed);
+        let right = [-self.yaw.cos(), 0.0, self.yaw.sin()];
+        let (floor, water) = self.surface_at(x, z);
+        let near = 1.0 - (y - floor) / 14.0;
+        if near > 0.0 {
+            let wet = floor <= 0.01 || water > 0.5;
+            let (kind, rate) = if wet { (0.0, 340.0 * near * near) } else if thaw(x, z, floor) > 0.4 { (3.0, 70.0 * near) } else { (2.0, 150.0 * near) };
+            for _ in 0..(rate * dt + self.die()) as u32 {
+                let side = if self.die() < 0.5 { -1.0 } else { 1.0 };
+                let out = side * (5.0 + self.die() * 14.0) * (1.0 + near);
+                let up = 3.0 + self.die() * if wet { 15.0 } else { 6.0 };
+                let along = pace * (0.2 + self.die() * 0.25);
+                let mote = Mote {
+                    position: [x + right[0] * side * 1.2 - forward[0] * 2.0, floor + 0.4, z + right[2] * side * 1.2 - forward[2] * 2.0],
+                    velocity: [right[0] * out + forward[0] * along, up, right[2] * out + forward[2] * along],
+                    age: 0.0,
+                    life: 0.7 + self.die() * 0.9,
+                    size: if wet { 0.5 + self.die() * 0.9 } else { 0.8 + self.die() * 1.6 },
+                    kind,
+                    floor,
+                };
+                self.motes.push(mote);
+            }
+        }
+        let (cx, cz) = chunk_of(x, z);
+        let mut inside = 0.0f32;
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let key = (cx + dx, cz + dz);
+                for puff in self.puffs.entry(key).or_insert_with(|| puffs_of(key.0, key.1)).iter() {
+                    let flat = ((puff[0] - x).powi(2) + (puff[2] - z).powi(2)) / (puff[3] * puff[3]);
+                    inside = inside.max(1.0 - flat - ((puff[1] - y) / (puff[3] * 0.5)).powi(2));
+                }
+            }
+        }
+        if inside > 0.0 {
+            for _ in 0..(110.0 * inside.min(0.6) * dt + self.die()) as u32 {
+                let ahead = 15.0 + self.die() * 40.0;
+                let spread = [self.die() - 0.5, self.die() - 0.5, self.die() - 0.5].map(|at| at * 34.0);
+                let mote = Mote {
+                    position: [x + forward[0] * ahead + spread[0], y + forward[1] * ahead + spread[1] * 0.6, z + forward[2] * ahead + spread[2]],
+                    velocity: [forward[0] * pace * 0.15, 0.0, forward[2] * pace * 0.15],
+                    age: 0.0,
+                    life: 1.6 + self.die() * 1.4,
+                    size: 7.0 + self.die() * 9.0,
+                    kind: 1.0,
+                    floor: 0.0,
+                };
+                self.motes.push(mote);
+            }
+        }
+    }
+
+    /// Move the spray for `dt` seconds. The sleigh's wake shoves aside whatever it passes through.
+    fn drift(&mut self, dt: f32) {
+        let (at, forward, push) = (self.position, self.forward(), self.speed / 70.0 * 60.0);
+        self.motes.retain_mut(|mote| {
+            mote.age += dt;
+            let (fall, drag) = match mote.kind as u8 {
+                0 => (16.0, 0.6),
+                1 => (0.0, 1.2),
+                2 => (2.5, 1.5),
+                _ => (5.0, 1.2),
+            };
+            mote.velocity[1] -= fall * dt;
+            let from: [f32; 3] = std::array::from_fn(|axis| mote.position[axis] - at[axis]);
+            let along = from[0] * forward[0] + from[1] * forward[1] + from[2] * forward[2];
+            let aside: [f32; 3] = std::array::from_fn(|axis| from[axis] - forward[axis] * along);
+            let reach = (aside[0] * aside[0] + aside[1] * aside[1] + aside[2] * aside[2]).sqrt();
+            let shove = if (-30.0..10.0).contains(&along) && reach < 12.0 { (1.0 - reach / 12.0) * push * dt / reach.max(0.1) } else { 0.0 };
+            for axis in 0..3 {
+                mote.velocity[axis] = (mote.velocity[axis] + aside[axis] * shove) * (1.0 - drag * dt);
+                mote.position[axis] += mote.velocity[axis] * dt;
+            }
+            mote.age < mote.life && !(mote.kind == 0.0 && mote.position[1] < mote.floor)
+        });
+        let extra = self.motes.len().saturating_sub(MOTES);
+        self.motes.drain(..extra);
+    }
+
     /// Steer and move for `dt` seconds. Touching the ground is a crash: it costs
-    /// a life and the combo, and the last life ends the run.
+    /// a life and the combo, and the last life ends the run. Water forgives: the
+    /// runners skip off it. Flying through a star ring gives a burst of speed.
     fn fly(&mut self, dt: f32, turn: f32, climb: f32, boost: bool, events: &mut Vec<f32>) {
         self.yaw += turn * dt;
         self.pitch += (climb * 0.5 - self.pitch) * (dt * 2.5).min(1.0);
         self.roll += (-turn * 0.6 - self.roll) * (dt * 4.0).min(1.0);
-        self.speed += (if boost { 155.0 } else { 70.0 } - self.speed) * (dt * 1.5).min(1.0);
+        self.surge = (self.surge - dt).max(0.0);
+        let (pace, eager) = if self.surge > 0.0 { (240.0, 4.0) } else if boost { (155.0, 1.5) } else { (70.0, 1.5) };
+        self.speed += (pace - self.speed) * (dt * eager).min(1.0);
         let forward = self.forward();
         for axis in 0..3 {
             self.position[axis] += forward[axis] * self.speed * dt;
@@ -367,13 +530,38 @@ impl Flight {
         self.position[1] = self.position[1].min(CEILING);
         self.shield = (self.shield - dt).max(0.0);
         let [x, y, z] = self.position;
-        let floor = self.height(x, z);
-        if self.shield > 0.0 {
+        let (cx, cz) = chunk_of(x, z);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let key = (cx + dx, cz + dz);
+                let gate = *self.gates.entry(key).or_insert_with(|| gate_of(key.0, key.1));
+                let Some(ring) = gate.filter(|_| !self.passed.contains(&key)) else { continue };
+                if (ring[0] - x).powi(2) + (ring[1] - y).powi(2) + (ring[2] - z).powi(2) < GATE * GATE {
+                    self.passed.insert(key);
+                    self.surge = 2.5;
+                    self.score += 50;
+                    events.extend([7.0, ring[0], ring[1], ring[2], 50.0]);
+                }
+            }
+        }
+        let (floor, water) = self.surface_at(x, z);
+        if y > floor + 4.0 {
+            self.skimming = false;
+        }
+        // Protected after a respawn, and carried clear of the ground during a sonic boom.
+        if self.shield > 0.0 || self.surge > 0.0 {
             let ahead = self.height(x + forward[0] * 45.0, z + forward[2] * 45.0);
             let safe = floor.max(ahead) + 12.0;
             if y < safe {
                 self.position[1] += (safe - y) * (dt * 6.0).min(1.0);
             }
+        } else if y < floor + 1.5 && (floor <= 0.01 || water > 0.5) {
+            self.position[1] = floor + 1.5;
+            self.pitch = self.pitch.max(0.1);
+            if !self.skimming {
+                events.extend([8.0, x, floor, z, 0.0]);
+            }
+            self.skimming = true;
         } else if y < floor + 1.5 {
             self.combo = 0;
             self.lives -= 1;
@@ -585,17 +773,49 @@ impl Flight {
     /// each. They float above the land, so peaks rise through the banks.
     #[voo::action]
     pub fn clouds(&mut self, cx: i32, cz: i32) -> voo::Buffer<f32> {
+        puffs_of(cx, cz).concat().into()
+    }
+
+    /// The star ring of a chunk: `[0]` if there is none, otherwise
+    /// `[1, x, y, z, passed]`. Flying through its middle is a sonic boom.
+    #[voo::action]
+    pub fn gate(&mut self, cx: i32, cz: i32) -> voo::Buffer<f32> {
+        let gate = *self.gates.entry((cx, cz)).or_insert_with(|| gate_of(cx, cz));
+        match gate {
+            Some([x, y, z]) => vec![1.0, x, y, z, self.passed.contains(&(cx, cz)) as u8 as f32],
+            None => vec![0.0],
+        }
+        .into()
+    }
+
+    /// Tufts of grass where the snow is thin or gone: `(x, y, z, size)` each.
+    #[voo::action]
+    pub fn grass(&mut self, cx: i32, cz: i32) -> voo::Buffer<f32> {
+        let place = self.site(cx, cz);
         let mut out = Vec::new();
-        for index in 0..7 {
-            let x = (cx as f32 + unit(cx, cz, 3000 + index)) * CHUNK;
-            let z = (cz as f32 + unit(cx, cz, 3100 + index)) * CHUNK;
-            let cover = fbm(x * 0.0011, z * 0.0011, 90, 3);
-            if cover < 0.56 {
+        for index in 0..6000 {
+            let x = (cx as f32 + unit(cx, cz, 5000 + index)) * CHUNK;
+            let z = (cz as f32 + unit(cx, cz, 11000 + index)) * CHUNK;
+            if thaw(x, z, 0.0) < 0.3 || place.is_some_and(|town| (town[0] - x).hypot(town[2] - z) < 95.0) {
                 continue;
             }
-            let radius = 60.0 + unit(cx, cz, 3200 + index) * 70.0;
-            let y = (300.0 + unit(cx, cz, 3300 + index) * 150.0).max(raw_height(x, z, false) + radius * 0.7 + 25.0);
-            out.extend([x, y, z, radius]);
+            let (y, water) = surface(x, z, place);
+            if water < 0.2 && y > 0.5 && thaw(x, z, y) > 0.3 && out.len() < 10_000 {
+                out.extend([x, y, z, 0.7 + unit(cx, cz, 17000 + index) * 0.9]);
+            }
+        }
+        out.into()
+    }
+
+    /// Everything the sleigh has stirred up, moved by `frame`:
+    /// `(x, y, z, size, kind, fade)` each. Kinds: 0 water spray, 1 cloud wisp,
+    /// 2 snow dust, 3 grass. `fade` is 0..1.
+    #[voo::action]
+    pub fn spray(&mut self) -> voo::Buffer<f32> {
+        let mut out = Vec::with_capacity(self.motes.len() * 6);
+        for mote in &self.motes {
+            let fade = (1.0 - mote.age / mote.life) * (mote.age * 6.0).min(1.0);
+            out.extend([mote.position[0], mote.position[1], mote.position[2], mote.size, mote.kind, fade]);
         }
         out.into()
     }
@@ -639,7 +859,7 @@ impl Flight {
     /// Fly for `dt` seconds. `turn` and `climb` are in -1..1. Returns
     /// `[x, y, z, yaw, pitch, roll, speed,
     ///   has_target, ring_x, ring_y, ring_z, ring_index,
-    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield, night,
+    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield, night, surge,
     ///   gift_count, (x, y, z, color)..., event_count, (kind, x, y, z, points)...]`.
     /// The target is the next ring of the nearest unfinished town; the aim is
     /// where a gift dropped this instant would land. `snowfall` (0..1) is how
@@ -648,8 +868,10 @@ impl Flight {
     /// `shield` counts down the seconds of protection after a respawn.
     /// `night` runs from 0 (deep night) to 1 (sunrise, which ends the run; the
     /// sleigh then sails on by itself). A `dt` of zero holds everything still.
+    /// `surge` fades from 1 to 0 after a star ring.
     /// Event kinds: 1 ring hit, 2 miss, 3 town complete, 4 crash (points = lives
-    /// left), 5 last sleigh lost, 6 sunrise (points = final score for both).
+    /// left), 5 last sleigh lost, 6 sunrise (points = final score for both),
+    /// 7 star ring (at the ring), 8 touched water.
     #[voo::action]
     pub fn frame(&mut self, dt: f32, turn: f32, climb: f32, boost: bool) -> voo::Buffer<f32> {
         let dt = if dt > 0.0 { dt.clamp(0.001, 0.05) } else { 0.0 };
@@ -676,6 +898,13 @@ impl Flight {
             self.fly(dt, 0.0, 0.12, false, &mut Vec::new());
         }
 
+        if dt > 0.0 {
+            if self.down <= 0.0 && self.lives > 0 {
+                self.stir(dt);
+            }
+            self.drift(dt);
+        }
+
         for mut gift in std::mem::take(&mut self.gifts) {
             fall(&mut gift.position, &mut gift.velocity, dt);
             let floor = self.height(gift.position[0], gift.position[2]);
@@ -693,7 +922,7 @@ impl Flight {
             None => out.extend([0.0; 5]),
         }
         out.extend(self.aim());
-        out.extend([snowfall(x, y, z), self.danger(), if self.lives == 0 { 1.0 } else { self.down }, self.shield, 1.0 - self.left / NIGHT]);
+        out.extend([snowfall(x, y, z), self.danger(), if self.lives == 0 { 1.0 } else { self.down }, self.shield, 1.0 - self.left / NIGHT, self.surge / 2.5]);
         out.push(self.gifts.len() as f32);
         for gift in &self.gifts {
             out.extend([gift.position[0], gift.position[1], gift.position[2], gift.color]);

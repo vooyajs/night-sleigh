@@ -175,20 +175,34 @@ export const terrainMaterial = (shared) => material(shared, /* glsl */ `
       vec3 r = reflect(-v, wn);
       float fresnel = 0.08 + 0.92 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
       vec3 mirror = vec3(0.01, 0.028, 0.055) + skyBase(r) * fresnel * 1.3 + MOONLIGHT * pow(max(dot(r, uMoon), 0.0), 500.0) * 10.0 * shade;
-      float drift = smoothstep(0.45, 0.72, texture2D(uNoise, vWorld.xz * 0.004).a);
+      // Two layers at different angles and scales, so the noise lattice never shows as a grid.
+      vec2 turned = vec2(vWorld.x * 0.8 - vWorld.z * 0.6, vWorld.x * 0.6 + vWorld.z * 0.8);
+      float drift = smoothstep(0.45, 0.72, texture2D(uNoise, turned * 0.0031).a * 0.6 + texture2D(uNoise, vWorld.zx * 0.0013 + 0.3).g * 0.5);
       color = mix(color, mix(mirror, color, drift * 0.75), ice);
     }
     // Streams run downhill, dark and glinting; where the ground steepens they break into white water.
     float water = smoothstep(0.35, 0.6, vLight.z);
+    color += vec3(0.2, 0.3, 0.45) * smoothstep(0.1, 0.4, vLight.z) * (1.0 - water) * 0.6; // a pale shelf of ice along the bank
     if (water > 0.0) {
       vec2 flow = macro.xz / max(length(macro.xz), 0.05);
       float steep = smoothstep(0.02, 0.14, 1.0 - macro.y);
-      vec2 at = vWorld.xz * 0.02 - flow * uTime * (0.25 + steep * 0.9);
-      float churn = texture2D(uNoise, at).g * 0.6 + texture2D(uNoise, at * 3.1).b * 0.4;
-      vec3 wn = normalize(vec3(churn - 0.5, 2.0, texture2D(uNoise, at + 0.37).g - 0.5));
+      // The pattern slides downstream in two overlapping cycles that fade into each other, so it
+      // never stretches; still water (no slope) only drifts.
+      vec2 still = vWorld.xz * 0.02 + uTime * vec2(0.012, 0.007);
+      vec2 run = flow * smoothstep(0.03, 0.12, length(macro.xz)) * (1.0 + steep * 3.6);
+      float phase = fract(uTime * 0.25);
+      vec2 a = still - run * phase, b = still - run * fract(phase + 0.5) + 0.5;
+      // Each cycle reads the tile at three angles and scales, so its repeat never lines up into a grid.
+      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+      vec3 wave = mix(
+        vec3(texture2D(uNoise, b * 0.37).g, texture2D(uNoise, turn * b * 2.3).b, texture2D(uNoise, b * turn * 0.83 + 0.37).g),
+        vec3(texture2D(uNoise, a * 0.37).g, texture2D(uNoise, turn * a * 2.3).b, texture2D(uNoise, a * turn * 0.83 + 0.37).g),
+        1.0 - abs(2.0 * phase - 1.0));
+      float churn = wave.x * 0.6 + wave.y * 0.4;
+      vec3 wn = normalize(vec3(churn - 0.5, 2.0, wave.z - 0.5));
       vec3 r = reflect(-v, wn);
       float fresnel = 0.06 + 0.94 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
-      vec3 stream = vec3(0.008, 0.03, 0.06) + skyBase(r) * fresnel * 1.4 + MOONLIGHT * pow(max(dot(r, uMoon), 0.0), 120.0) * 3.0 * shade;
+      vec3 stream = vec3(0.008, 0.03, 0.06) + skyBase(r) * fresnel * 2.0 + MOONLIGHT * (pow(max(dot(r, uMoon), 0.0), 120.0) * 3.0 + pow(churn, 7.0) * 1.6) * shade;
       float foam = smoothstep(0.5, 0.85, churn + steep * 0.4) * (0.15 + 0.6 * steep);
       color = mix(color, mix(stream, vec3(0.75, 0.85, 1.0) * (light + 0.1), foam), water);
     }
@@ -376,6 +390,69 @@ export const snowMaterial = (shared, streaks) => material(shared, /* glsl */ `
       gl_FragColor = vec4(vec3(0.8, 0.9, 1.15) * vFade * smoothstep(1.0, 0.2, length(vUv)), 1.0);
     #endif
   }`, { ...glowing, defines: streaks ? { STREAKS: 1 } : {}, uniforms: { uPixel: shared.uPixel, uStreak: shared.uStreak, uSnow: shared.uSnow, uHeading: shared.uHeading } });
+
+// Spray computed in Flight.rs: `aAt` is (x, y, z, size), `aLook` is (kind, fade).
+export const sprayMaterial = (shared) => material(shared, /* glsl */ `
+  attribute vec4 aAt;
+  attribute vec2 aLook;
+  uniform float uPixel;
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() {
+    vec4 view = viewMatrix * vec4(aAt.xyz, 1.0);
+    view.xy += position.xy * max(aAt.w, uPixel * -view.z);
+    vUv = position.xy;
+    vec3 tint = aLook.x < 0.5 ? vec3(0.5, 0.7, 1.05) : aLook.x < 1.5 ? vec3(0.13, 0.17, 0.27) : aLook.x < 2.5 ? vec3(0.45, 0.55, 0.8) : vec3(0.5, 0.4, 0.18);
+    vColor = tint * aLook.y * 0.6 * (1.0 + uDawn) * (1.0 - 0.7 * fogAmount(aAt.xyz));
+    gl_Position = projectionMatrix * view;
+  }`, /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() { gl_FragColor = vec4(vColor * pow(max(1.0 - length(vUv), 0.0), 1.5), 1.0); }`, { ...glowing, uniforms: { uPixel: shared.uPixel } });
+
+// A star ring in the sky, drawn on a quad that faces the camera.
+export const gateMaterial = (shared) => material(shared, /* glsl */ `
+  varying vec2 vAt;
+  varying float vFade;
+  void main() { vAt = position.xy; vFade = 0.55 * (1.0 - fogAmount(modelMatrix[3].xyz)) * (1.0 - smoothstep(900.0, 1700.0, distance(cameraPosition, modelMatrix[3].xyz))); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+  varying vec2 vAt;
+  varying float vFade;
+  void main() {
+    float r = length(vAt), turn = atan(vAt.y, vAt.x);
+    float ring = exp(-pow((r - 0.8) * 14.0, 2.0)) * 2.2 + exp(-pow((r - 0.8) * 4.0, 2.0)) * 0.25;
+    float points = pow(max(cos(turn * 4.0 + uTime * 0.8), 0.0), 30.0) * exp(-abs(r - 0.8) * 5.0);
+    float dust = smoothstep(0.8, 0.95, texture2D(uNoise, vec2(turn * 0.5, r * 0.4 - uTime * 0.06)).b) * smoothstep(0.8, 0.3, r) * 0.5;
+    gl_FragColor = vec4((vec3(0.6, 0.85, 1.6) * (ring + dust) + vec3(1.6, 1.4, 0.9) * points * 2.0) * (0.85 + 0.15 * sin(uTime * 5.0)) * vFade, 1.0);
+  }`, glowing);
+
+// Grass that sways, and lies down in the wake of a sleigh passing low overhead.
+export const grassMaterial = (shared) => material(shared, /* glsl */ `
+  uniform vec3 uSleigh, uHeading;
+  varying vec3 vWorld;
+  varying float vUp;
+  void main() {
+    vec3 root = (modelMatrix * instanceMatrix)[3].xyz;
+    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    float bend = uv.y * uv.y, tall = length(instanceMatrix[1].xyz) * 2.4;
+    world.x += sin(uTime * 1.6 + root.x * 0.31 + root.z * 0.17) * 0.22 * bend * tall;
+    // The wake trails 60 m behind the sleigh and fades along its length.
+    float back = clamp(dot(root - uSleigh, -uHeading), 0.0, 60.0);
+    vec3 off = root - (uSleigh - uHeading * back);
+    float gust = (1.0 - smoothstep(4.0, 24.0, length(off))) * (1.0 - back / 60.0);
+    vec2 away = off.xz / max(length(off.xz), 0.5) * 0.8 + uHeading.xz * 0.7;
+    world.xz += (away + sin(uTime * 23.0 + root.x) * 0.12) * gust * bend * tall;
+    world.y -= gust * bend * tall * 0.45;
+    vWorld = world.xyz; vUp = uv.y;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }`, /* glsl */ `
+  varying vec3 vWorld;
+  varying float vUp;
+  void main() {
+    vec3 albedo = mix(vec3(0.06, 0.09, 0.04), vec3(0.62, 0.52, 0.28), vUp * vUp);
+    albedo = mix(albedo, vec3(0.75, 0.83, 1.0), smoothstep(0.75, 1.0, vUp) * 0.5); // frosted tips
+    vec3 light = MOONLIGHT * 0.65 + ambient(vec3(0.0, 1.0, 0.0)) + vec3(1.0, 0.45, 0.25) * uDawn * 0.5;
+    gl_FragColor = vec4(applyFog(albedo * light, vWorld), 1.0);
+  }`, { side: THREE.DoubleSide, uniforms: { uSleigh: shared.uSleigh, uHeading: shared.uHeading } });
 
 // The ribbons of light behind the runners; they widen and fade with age.
 export const trailMaterial = (shared) => material(shared, /* glsl */ `

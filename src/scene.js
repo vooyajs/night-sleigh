@@ -47,7 +47,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   noise.needsUpdate = true;
   const shared = {
     uMoon: { value: new THREE.Vector3(moonX, moonY, moonZ) }, uTime: { value: 0 }, uNoise: { value: noise },
-    uPixel: { value: 0.001 }, uStreak: { value: 0 }, uSnow: { value: 0.3 }, uDawn: { value: 0 }, uHeading: { value: new THREE.Vector3(0, 0, 1) },
+    uPixel: { value: 0.001 }, uStreak: { value: 0 }, uSnow: { value: 0.3 }, uSleigh: { value: new THREE.Vector3() }, uDawn: { value: 0 }, uHeading: { value: new THREE.Vector3(0, 0, 1) },
   };
   const lit = (color, surface) => shaders.litMaterial(shared, color, surface);
 
@@ -120,6 +120,12 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     return { mesh, at, side, birth };
   });
 
+  // Spray is simulated in Flight.rs; each frame its buffer is copied straight to the GPU.
+  const sprayData = new THREE.InstancedInterleavedBuffer(new Float32Array(1800 * 6), 6).setUsage(THREE.DynamicDrawUsage);
+  const spray = quads(shaders.sprayMaterial(shared), {}, 0, 5);
+  spray.geometry.setAttribute("aAt", new THREE.InterleavedBufferAttribute(sprayData, 4, 0)).setAttribute("aLook", new THREE.InterleavedBufferAttribute(sprayData, 2, 4));
+  scene.add(spray);
+
   const aim = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shaders.aimMaterial(shared));
   aim.renderOrder = 7;
   aim.scale.setScalar(5);
@@ -142,6 +148,17 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     const uniforms = { uState: { value: state }, uTarget: { value: index === 2 ? 1 : 0 } };
     return [shaders.ringMaterial(shared, uniforms), shaders.beamMaterial(shared, { ...uniforms, uCore: { value: 0 } }), shaders.beamMaterial(shared, { ...uniforms, uCore: { value: 1 } })];
   });
+  const gateMaterial = shaders.gateMaterial(shared), grassMaterial = shaders.grassMaterial(shared);
+  // A tuft: seven blades leaning outward, each one triangle; uv.y runs from root to tip.
+  const grassGeometry = new THREE.BufferGeometry();
+  const blades = [], bladeUv = [];
+  for (let blade = 0; blade < 7; blade++) {
+    const turn = blade * 2.4, lean = 0.25 + (blade % 3) * 0.3, tall = 1.6 + (blade % 4) * 0.35;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    blades.push(-sin * 0.16, 0, cos * 0.16, sin * 0.16, 0, -cos * 0.16, cos * lean, tall, sin * lean);
+    bladeUv.push(0, 0, 0, 0, 0, 1);
+  }
+  grassGeometry.setAttribute("position", new THREE.Float32BufferAttribute(blades, 3)).setAttribute("uv", new THREE.Float32BufferAttribute(bladeUv, 2));
   const giftGeometry = new THREE.BoxGeometry(1.7, 1.7, 1.7);
   const giftMaterials = WRAPS.map((color) => lit(color, shaders.SURFACE.gift));
   const gifts = Array.from({ length: 24 }, () => { const mesh = new THREE.Mesh(giftGeometry, giftMaterials[0]); mesh.visible = false; scene.add(mesh); return mesh; });
@@ -191,6 +208,30 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     chunk.group.add(chunk.forest);
     const falls = store.falls(chunk.cx, chunk.cz);
     chunk.falls = rows(falls, 0, falls.length / 4, 4);
+  }
+
+  function buildGrass(chunk) {
+    const tufts = store.grass(chunk.cx, chunk.cz);
+    chunk.grassed = true;
+    if (!tufts.length) return;
+    chunk.grass = instances(grassGeometry, grassMaterial, rows(tufts, 0, tufts.length / 4, 4).map(([x, y, z, scale]) => [x, y - 0.1, z, scale, x * 3, 0]));
+    chunk.group.add(chunk.grass);
+  }
+  function mowGrass(chunk) {
+    if (chunk.grass) { chunk.group.remove(chunk.grass); chunk.grass.dispose(); }
+    chunk.grass = null;
+    chunk.grassed = false;
+  }
+
+  function buildGate(chunk) {
+    const [has, x, y, z, passed] = store.gate(chunk.cx, chunk.cz);
+    if (!has) return;
+    chunk.gate = new THREE.Mesh(QUAD, gateMaterial);
+    chunk.gate.position.set(x, y, z);
+    chunk.gate.scale.setScalar(23);
+    chunk.gate.renderOrder = 3;
+    chunk.gate.visible = !passed;
+    chunk.group.add(chunk.gate);
   }
 
   function buildTown(chunk) {
@@ -247,24 +288,29 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   /** Returns true once every chunk in view is built at the detail it needs. */
   function stream(x, z, budget) {
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), began = performance.now();
-    for (const chunk of chunks.values()) if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > VIEW + 1) drop(chunk);
+    for (const chunk of chunks.values()) {
+      const away = Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz));
+      if (away > VIEW + 1) drop(chunk); else if (chunk.grassed && away > 3) mowGrass(chunk);
+    }
     for (let away = 0; away <= VIEW; away++) for (let dz = -away; dz <= away; dz++) for (let dx = -away; dx <= away; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dz)) !== away) continue;
       const key = `${cx + dx},${cz + dz}`, cells = cellsAt(away);
       let chunk = chunks.get(key);
       // Sharpen at once, but only coarsen a chunk that is a full step past its range.
-      if (chunk && chunk.cells >= cells && chunk.cells <= cellsAt(Math.max(away - 1, 0)) && (chunk.forest || away > FOREST)) continue;
+      if (chunk && chunk.cells >= cells && chunk.cells <= cellsAt(Math.max(away - 1, 0)) && (chunk.forest || away > FOREST) && (chunk.grassed || away > 1)) continue;
       if (performance.now() - began > budget) return false;
       if (!chunk) {
         chunk = { key, cx: cx + dx, cz: cz + dz, group: new THREE.Group(), progress: 0 };
         chunk.puffs = store.clouds(chunk.cx, chunk.cz);
         cloudsChanged ||= chunk.puffs.length > 0;
         buildTown(chunk);
+        buildGate(chunk);
         chunks.set(key, chunk);
         scene.add(chunk.group);
       }
       if (chunk.cells !== cells && !(chunk.cells > cells && chunk.cells <= cellsAt(Math.max(away - 1, 0)))) buildTerrain(chunk, cells);
       if (!chunk.forest && away <= FOREST) buildForest(chunk);
+      if (!chunk.grassed && away <= 1) buildGrass(chunk);
     }
     return true;
   }
@@ -364,7 +410,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   function restart() {
     store.restart();
     over = false;
-    for (const chunk of chunks.values()) { chunk.progress = 0; paint(chunk); }
+    for (const chunk of chunks.values()) { chunk.progress = 0; paint(chunk); if (chunk.gate) chunk.gate.visible = true; }
   }
 
   function loop(now) {
@@ -387,7 +433,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     const before = performance.now();
     const frame = store.frame(playing ? dt : 0, steer.turn, steer.climb, boosting);
     cost += (performance.now() - before - cost) * 0.05;
-    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, night, giftCount] = frame;
+    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, night, surge, giftCount] = frame;
     const boost = THREE.MathUtils.clamp((speed - 70) / 85, 0, 1);
 
     sleigh.group.position.set(x, y, z);
@@ -408,14 +454,20 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     camera.rotation.x += Math.sin(time * 31) * Math.sin(time * 7.3) * tremble;
     camera.rotation.y += Math.sin(time * 27 + 2) * Math.sin(time * 5.1) * tremble;
     camera.rotation.z -= roll * 0.45;
-    camera.fov += (58 + boost * 17 - camera.fov) * Math.min(dt * 3, 1);
+    camera.fov += (58 + boost * 17 + surge * 12 - camera.fov) * Math.min(dt * 3, 1);
     camera.updateProjectionMatrix();
     shared.uPixel.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / canvas.clientHeight;
-    shared.uStreak.value = boost;
+    shared.uStreak.value = boost + surge;
+    shared.uSleigh.value.copy(sleigh.group.position);
+    const motes = store.spray();
+    sprayData.array.set(motes);
+    sprayData.needsUpdate = true;
+    spray.geometry.instanceCount = motes.length / 6;
+    for (const chunk of chunks.values()) chunk.gate?.quaternion.copy(camera.quaternion);
     shared.uHeading.value.copy(forward);
     flash = Math.max(flash - dt * 2.5, 0);
     grade.uniforms.uTime.value = time;
-    grade.uniforms.uBoost.value = boost;
+    grade.uniforms.uBoost.value = boost + surge * 0.7;
     grade.uniforms.uFlash.value = flash;
     grade.uniforms.uDanger.value = down > 0 || over ? 0 : danger;
     shared.uDawn.value = THREE.MathUtils.smoothstep(night, 0.5, 1);
@@ -439,7 +491,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     gifts.forEach((mesh, index) => {
       mesh.visible = index < giftCount;
       if (!mesh.visible) return;
-      const at = 21 + index * 4;
+      const at = 22 + index * 4;
       mesh.position.set(frame[at], frame[at + 1], frame[at + 2]);
       mesh.material = giftMaterials[frame[at + 3] % WRAPS.length];
       mesh.rotation.x += dt * 4; mesh.rotation.z += dt * 3;
@@ -455,7 +507,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
       const [tx, ty, tz] = party[Math.floor(Math.random() * party.length)];
       burst([tx + (Math.random() - 0.5) * 80, ty + 70 + Math.random() * 60, tz + (Math.random() - 0.5) * 80], 200, 40, FIREWORKS[Math.floor(Math.random() * FIREWORKS.length)], { life: 2.2, size: 0.9 });
     }
-    let offset = 21 + giftCount * 4;
+    let offset = 22 + giftCount * 4;
     for (let index = 0, events = frame[offset++]; index < events; index++, offset += 5) {
       const [kind, ex, ey, ez, points] = frame.subarray(offset, offset + 5), at = [ex, ey + 1, ez];
       const chunk = chunks.get(`${Math.floor(ex / CHUNK)},${Math.floor(ez / CHUNK)}`);
@@ -476,6 +528,14 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
         burst(at, 160, 30, [0.7, 0.85, 1.3], { life: 1.3, size: 0.7, flat: 0.1 });
         shake = 2.2; flash = 1;
         audio.crash();
+      } else if (kind === 7) {
+        if (chunk?.gate) chunk.gate.visible = false;
+        burst(at, 420, 90, [1.2, 1.9, 3.6], { life: 1.1, size: 1.0 });
+        shake = 1.6; flash = 0.9;
+        audio.boom();
+      } else if (kind === 8) {
+        burst(at, 160, 26, [0.5, 0.7, 1.05], { life: 1.0, size: 0.6, lift: 22 });
+        audio.splash();
       } else {
         over = true;
         if (kind === 6) fireworks(8);
@@ -512,7 +572,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     renderer.info.reset();
     composer.render();
 
-    if (debug) Object.assign(debug, { danger, down, shield, ringY, x, y, z, yaw, speed, hasTarget, ringX, ringZ, ringIndex, aimX, aimZ, miss, lock, pace, started, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles });
+    if (debug) Object.assign(debug, { surge, motes: motes.length / 6, danger, down, shield, ringY, x, y, z, yaw, speed, hasTarget, ringX, ringZ, ringIndex, aimX, aimZ, miss, lock, pace, started, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles });
     if (now - reported > 120) {
       reported = now;
       marker.lastChild.textContent = `${Math.round(away)} m`;
