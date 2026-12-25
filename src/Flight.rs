@@ -2,12 +2,17 @@
 //! flight, gift ballistics and scoring. three.js only draws the buffers below.
 use std::collections::HashMap;
 use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicU32, Ordering};
 use vooya as voo;
 
 const CHUNK: f32 = 256.0;
 const RING_RADIUS: f32 = 14.0;
 const CEILING: f32 = 900.0;
 const GRAVITY: f32 = 32.0;
+/// A run lasts from deep night to sunrise, in seconds.
+const NIGHT: f32 = 180.0;
+/// Which world this is; every noise and placement below is mixed with it.
+static SEED: AtomicU32 = AtomicU32::new(0);
 /// Where the moon hangs, in radians: compass angle and height above the horizon.
 const MOON: (f32, f32) = (0.25, 0.3);
 
@@ -19,7 +24,7 @@ fn moon() -> [f32; 3] {
 }
 
 fn hash(x: i32, z: i32, salt: u32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77) ^ salt.wrapping_mul(0xC2B2_AE3D);
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77) ^ salt.wrapping_mul(0xC2B2_AE3D) ^ SEED.load(Ordering::Relaxed).wrapping_mul(0x27D4_EB2F);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
     h ^= h >> 12;
@@ -106,6 +111,11 @@ fn land(x: f32, z: f32, fine: bool) -> (f32, f32) {
 
 fn raw_height(x: f32, z: f32, fine: bool) -> f32 {
     land(x, z, fine).0
+}
+
+/// How bare of snow the ground is, 0..1: some sheltered lowlands are thawed to dark heath and frosted grass.
+fn thaw(x: f32, z: f32, height: f32) -> f32 {
+    smooth((fbm(x * 0.0007, z * 0.0007, 150, 3) - 0.5) / 0.08) * smooth((170.0 - height) / 70.0)
 }
 
 /// How hard it snows at a spot, 0..1: flurries drift in broad bands and thicken with altitude.
@@ -195,6 +205,8 @@ pub struct FlightSnapshot {
     pub score: u32,
     pub lives: u32,
     pub over: bool,
+    /// Whole seconds until sunrise ends the run.
+    pub left: u32,
     pub combo: u32,
     pub delivered: u32,
     pub towns: u32,
@@ -219,6 +231,8 @@ pub struct Flight {
     /// Seconds left of the gentle push away from the ground after a respawn.
     shield: f32,
     over: bool,
+    /// Seconds of night left.
+    left: f32,
     gifts: Vec<Gift>,
     surveyed: HashMap<(i32, i32), Option<Place>>,
     progress: HashMap<(i32, i32), u8>,
@@ -233,7 +247,7 @@ impl Default for Flight {
     /// Opens on the approach to a town near the origin, moon ahead.
     fn default() -> Self {
         let yaw = 0.55f32;
-        let mut near = (0..8)
+        let near = (0..8)
             .flat_map(|reach: i32| (-reach..=reach).flat_map(move |cz| (-reach..=reach).map(move |cx| (reach, cx, cz))))
             .filter(|(reach, cx, cz)| cx.abs().max(cz.abs()) == *reach)
             .filter_map(|(_, cx, cz)| survey(cx, cz));
@@ -244,15 +258,21 @@ impl Default for Flight {
             let (cx, cz) = chunk_of(x, z);
             (-3..=3).flat_map(|dz| (-3..=3).map(move |dx| (dx, dz))).filter_map(|(dx, dz)| survey(cx + dx, cz + dz)).all(|other| other == *town || (other[0] - x).hypot(other[2] - z) > 700.0)
         };
-        let (x, z) = approach(&near.find(lonely).unwrap_or([0.0; 3]));
-        // High enough to clear everything on the way in.
-        let clear = (0..=16).map(|step| {
-            let (px, pz) = (x + yaw.sin() * step as f32 * 40.0, z + yaw.cos() * step as f32 * 40.0);
-            let (cx, cz) = chunk_of(px, pz);
-            ground(px, pz, survey(cx, cz))
-        });
+        // Highest ground on the way in; a good opening has no ridge between sleigh and town.
+        let crest = |town: &Place| {
+            let (x, z) = approach(town);
+            (0..=16).fold(0.0f32, |top, step| {
+                let (px, pz) = (x + yaw.sin() * step as f32 * 40.0, z + yaw.cos() * step as f32 * 40.0);
+                let (cx, cz) = chunk_of(px, pz);
+                top.max(ground(px, pz, survey(cx, cz)))
+            })
+        };
+        let towns: Vec<Place> = near.collect();
+        let open = towns.iter().find(|town| lonely(town) && crest(town) - town[1] < 70.0);
+        let town = open.or_else(|| towns.iter().find(|town| lonely(town))).copied().unwrap_or([0.0; 3]);
+        let (x, z) = approach(&town);
         Self {
-            position: [x, clear.fold(0.0, f32::max) + 70.0, z],
+            position: [x, crest(&town) + 70.0, z],
             yaw,
             pitch: 0.0,
             roll: 0.0,
@@ -262,6 +282,7 @@ impl Default for Flight {
             down: 0.0,
             shield: 0.0,
             over: false,
+            left: NIGHT,
             gifts: Vec::new(),
             surveyed: HashMap::new(),
             progress: HashMap::new(),
@@ -466,8 +487,8 @@ impl Flight {
 
     /// One chunk of land at `cells` x `cells` resolution, as a grid of
     /// `(cells + 3)` x `(cells + 3)` vertices, rows along z. Each vertex is
-    /// `(x, y, z, normal_x, normal_y, normal_z, town_light, moonlight, river)`,
-    /// the last three 0..1. The
+    /// `(x, y, z, normal_x, normal_y, normal_z, town_light, moonlight, river, thaw)`,
+    /// the last four 0..1. The
     /// outermost ring of vertices is a skirt: it repeats the chunk edge, lowered,
     /// to hide seams between chunks of different resolution.
     #[voo::action]
@@ -494,7 +515,7 @@ impl Flight {
             (at(r, c) * (1.0 - tc) + at(r, c + 1) * tc) * (1.0 - tr) + (at(r + 1, c) * (1.0 - tc) + at(r + 1, c + 1) * tc) * tr
         };
 
-        let mut out = Vec::with_capacity((side * side * 9) as usize);
+        let mut out = Vec::with_capacity((side * side * 10) as usize);
         for edge_row in -1..=cells + 1 {
             for edge_column in -1..=cells + 1 {
                 let (row, column) = (edge_row.clamp(0, cells), edge_column.clamp(0, cells));
@@ -511,13 +532,13 @@ impl Flight {
                     let pool = homes.iter().map(|home| (-((home[0] - x).powi(2) + (home[2] - z).powi(2)) / 110.0).exp()).fold(0.0, f32::max);
                     (0.3 * smooth(1.0 - away / 125.0) + 0.75 * pool).min(1.0)
                 });
-                out.extend([x, high(row, column) - skirt, z, slope[0] / length, slope[1] / length, slope[2] / length, warm, lit(row, column), heights[((row + 1) * side + column + 1) as usize].1]);
+                out.extend([x, high(row, column) - skirt, z, slope[0] / length, slope[1] / length, slope[2] / length, warm, lit(row, column), heights[((row + 1) * side + column + 1) as usize].1, thaw(x, z, high(row, column))]);
             }
         }
         out.into()
     }
 
-    /// The conifers of a chunk, in patches of forest: `(x, y, z, size, town_light)` each.
+    /// The conifers of a chunk, in patches of forest: `(x, y, z, size, town_light, thaw)` each.
     #[voo::action]
     pub fn forest(&mut self, cx: i32, cz: i32) -> voo::Buffer<f32> {
         let place = self.site(cx, cz);
@@ -532,7 +553,7 @@ impl Flight {
             }
             let (y, river) = surface(x, z, place);
             if river < 0.2 && y > 1.5 && y < 300.0 && (ground(x + 4.0, z, place) - y).hypot(ground(x, z + 4.0, place) - y) < 4.2 {
-                out.extend([x, y - 0.3, z, 2.2 + unit(cx, cz, 2000 + index) * 2.6, smooth(1.0 - from_town / 125.0) * 0.5]);
+                out.extend([x, y - 0.3, z, 2.2 + unit(cx, cz, 2000 + index) * 2.6, smooth(1.0 - from_town / 125.0) * 0.5, thaw(x, z, y)]);
             }
         }
         out.into()
@@ -618,20 +639,29 @@ impl Flight {
     /// Fly for `dt` seconds. `turn` and `climb` are in -1..1. Returns
     /// `[x, y, z, yaw, pitch, roll, speed,
     ///   has_target, ring_x, ring_y, ring_z, ring_index,
-    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield,
+    ///   aim_x, aim_y, aim_z, snowfall, danger, down, shield, night,
     ///   gift_count, (x, y, z, color)..., event_count, (kind, x, y, z, points)...]`.
     /// The target is the next ring of the nearest unfinished town; the aim is
     /// where a gift dropped this instant would land. `snowfall` (0..1) is how
     /// hard it snows here, `danger` (0..1) how close the ground ahead is, `down`
     /// is above zero while the sleigh is wrecked (or the run is over), and
     /// `shield` counts down the seconds of protection after a respawn.
+    /// `night` runs from 0 (deep night) to 1 (sunrise, which ends the run; the
+    /// sleigh then sails on by itself). A `dt` of zero holds everything still.
     /// Event kinds: 1 ring hit, 2 miss, 3 town complete, 4 crash (points = lives
-    /// left), 5 run over (points = final score).
+    /// left), 5 last sleigh lost, 6 sunrise (points = final score for both).
     #[voo::action]
     pub fn frame(&mut self, dt: f32, turn: f32, climb: f32, boost: bool) -> voo::Buffer<f32> {
-        let dt = dt.clamp(0.001, 0.05);
+        let dt = if dt > 0.0 { dt.clamp(0.001, 0.05) } else { 0.0 };
         self.cooldown = (self.cooldown - dt).max(0.0);
         let mut events = Vec::new();
+        if !self.over {
+            self.left -= dt;
+            if self.left <= 0.0 {
+                (self.left, self.over, self.down) = (0.0, true, 0.0);
+                events.extend([6.0, self.position[0], self.position[1], self.position[2], self.score as f32]);
+            }
+        }
         if self.down > 0.0 {
             self.down -= dt;
             if self.down <= 0.0 {
@@ -640,6 +670,10 @@ impl Flight {
             }
         } else if !self.over {
             self.fly(dt, turn.clamp(-1.0, 1.0), climb.clamp(-1.0, 1.0), boost, &mut events);
+        } else if self.lives > 0 {
+            // Sunrise: the sleigh sails on by itself, kept clear of the ground.
+            self.shield = 1.0;
+            self.fly(dt, 0.0, 0.12, false, &mut Vec::new());
         }
 
         for mut gift in std::mem::take(&mut self.gifts) {
@@ -659,7 +693,7 @@ impl Flight {
             None => out.extend([0.0; 5]),
         }
         out.extend(self.aim());
-        out.extend([snowfall(x, y, z), self.danger(), if self.over { 1.0 } else { self.down }, self.shield]);
+        out.extend([snowfall(x, y, z), self.danger(), if self.lives == 0 { 1.0 } else { self.down }, self.shield, 1.0 - self.left / NIGHT]);
         out.push(self.gifts.len() as f32);
         for gift in &self.gifts {
             out.extend([gift.position[0], gift.position[1], gift.position[2], gift.color]);
@@ -667,6 +701,13 @@ impl Flight {
         out.push((events.len() / 5) as f32);
         out.append(&mut events);
         out.into()
+    }
+
+    /// Choose the world: every seed is a different land. Starts a fresh run in it.
+    #[voo::action]
+    pub fn set_seed(&mut self, seed: u32) {
+        SEED.store(seed, Ordering::Relaxed);
+        *self = Self::default();
     }
 
     /// Start a new run in the same world.
@@ -689,6 +730,6 @@ impl Flight {
 
     #[voo::snapshot]
     pub fn snapshot(&self) -> FlightSnapshot {
-        FlightSnapshot { score: self.score, lives: self.lives, over: self.over, combo: self.combo, delivered: self.delivered, towns: self.towns }
+        FlightSnapshot { score: self.score, lives: self.lives, over: self.over, left: self.left.ceil() as u32, combo: self.combo, delivered: self.delivered, towns: self.towns }
     }
 }

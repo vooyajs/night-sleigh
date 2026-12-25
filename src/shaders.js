@@ -6,10 +6,17 @@ const COMMON = /* glsl */ `
 uniform vec3 uMoon;
 uniform float uTime;
 uniform sampler2D uNoise;
-const vec3 MOONLIGHT = vec3(0.56, 0.70, 1.0);
+uniform float uDawn; // 0 deep night .. 1 sunrise
+#define MOONLIGHT mix(vec3(0.56, 0.70, 1.0), vec3(1.0, 0.72, 0.6), uDawn)
 const vec3 WARM = vec3(1.0, 0.52, 0.18);
 
 float hash1(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+
+// Where the sun comes up: off to one side of the moon, just clearing the horizon at the end.
+vec3 sunDir() {
+  vec2 a = normalize(uMoon.xz);
+  return normalize(vec3(a.x * 0.62 - a.y * 0.78, -0.06 + 0.14 * uDawn, a.x * 0.78 + a.y * 0.62));
+}
 
 // The sky without stars: also the colour of haze and of reflections on ice.
 vec3 skyBase(vec3 d) {
@@ -18,10 +25,15 @@ vec3 skyBase(vec3 d) {
   color = mix(color, vec3(0.008, 0.016, 0.06), smoothstep(0.18, 0.85, h));
   color += vec3(0.20, 0.09, 0.15) * pow(1.0 - h, 12.0) * 0.3;
   float m = max(dot(d, uMoon), 0.0);
-  return color + vec3(0.20, 0.28, 0.44) * (pow(m, 6.0) * 0.2 + pow(m, 48.0) * 0.35);
+  color += vec3(0.20, 0.28, 0.44) * (pow(m, 6.0) * 0.2 + pow(m, 48.0) * 0.35);
+  vec3 dawn = mix(vec3(0.5, 0.3, 0.2), vec3(0.15, 0.2, 0.33), smoothstep(0.0, 0.3, h));
+  dawn = mix(dawn, vec3(0.05, 0.09, 0.2), smoothstep(0.2, 0.9, h));
+  float s = max(dot(d, sunDir()), 0.0);
+  dawn += vec3(0.9, 0.42, 0.16) * (pow(s, 4.0) * 0.45 + pow(s, 30.0) * 0.7);
+  return mix(color, dawn, uDawn);
 }
 
-vec3 ambient(vec3 n) { return mix(vec3(0.012, 0.02, 0.05), vec3(0.035, 0.065, 0.15), n.y * 0.5 + 0.5); }
+vec3 ambient(vec3 n) { return mix(vec3(0.012, 0.02, 0.05), vec3(0.035, 0.065, 0.15), n.y * 0.5 + 0.5) * (1.0 + 2.5 * uDawn) + vec3(0.05, 0.028, 0.03) * uDawn; }
 
 // Haze that pools in valleys (analytic integral of fog thinning with height) plus a thin uniform veil.
 float fogAmount(vec3 world) {
@@ -98,9 +110,9 @@ export const skyMaterial = (shared) => material(shared, /* glsl */ `
     vec3 color = skyBase(d);
     float m = dot(d, uMoon), angle = acos(clamp(m, -1.0, 1.0));
     float clear = smoothstep(0.02, 0.3, d.y);
-    color += (stars(d) + stars(d.zxy * 2.3) * 0.35 + meteors(d)) * clear;
+    color += (stars(d) + stars(d.zxy * 2.3) * 0.35 + meteors(d)) * clear * (1.0 - uDawn);
     color += vec3(0.05, 0.06, 0.11) * exp(-pow(dot(d, normalize(vec3(0.5, 0.35, -0.8))) * 5.0, 2.0)) * texture2D(uNoise, d.xz * 0.9).r * clear;
-    color += aurora(d) * (1.0 - 0.8 * pow(max(m, 0.0), 3.0));
+    color += aurora(d) * (1.0 - 0.8 * pow(max(m, 0.0), 3.0)) * (1.0 - uDawn);
     // The moon: a bright disc with faint maria, and two halos.
     vec3 side = normalize(cross(uMoon, vec3(0.0, 1.0, 0.0)));
     vec2 face = vec2(dot(d, side), dot(d, cross(side, uMoon))) / 0.04;
@@ -108,18 +120,19 @@ export const skyMaterial = (shared) => material(shared, /* glsl */ `
     vec3 disc = vec3(2.3, 2.2, 1.95) * (0.72 + 0.4 * maria) * (1.0 - 0.3 * dot(face, face));
     color = mix(color, disc, smoothstep(0.04, 0.037, angle) * step(0.0, m));
     color += vec3(0.5, 0.62, 0.9) * (exp(-angle * 22.0) * 0.55 + exp(-angle * 5.0) * 0.1);
+    color += vec3(3.0, 1.5, 0.6) * smoothstep(0.035, 0.025, acos(clamp(dot(d, sunDir()), -1.0, 1.0))) * uDawn * uDawn;
     // Below the horizon the dome is just haze.
     color = mix(color, skyBase(vec3(d.x, 0.0, d.z)) * 0.8, smoothstep(0.0, -0.06, d.y));
     gl_FragColor = vec4(color, 1.0);
   }`, { side: THREE.BackSide, depthTest: false, depthWrite: false });
 
 export const terrainMaterial = (shared) => material(shared, /* glsl */ `
-  attribute vec3 aLight; // town light, moonlight, river
+  attribute vec4 aLight; // town light, moonlight, river, thaw
   varying vec3 vWorld, vNormal;
-  varying vec3 vLight;
+  varying vec4 vLight;
   void main() { vWorld = position; vNormal = normal; vLight = aLight; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
   varying vec3 vWorld, vNormal;
-  varying vec3 vLight;
+  varying vec4 vLight;
   float bump(vec2 p) { return texture2D(uNoise, p * 0.006).g * 0.8 + texture2D(uNoise, p * 0.02).b * 0.2; }
 
   void main() {
@@ -137,10 +150,15 @@ export const terrainMaterial = (shared) => material(shared, /* glsl */ `
     float strata = texture2D(uNoise, vec2(texture2D(uNoise, vWorld.xz * 0.0017).r * 0.3, vWorld.y * 0.012)).g;
     vec3 albedo = mix(vec3(0.78, 0.86, 1.0) * (0.88 + 0.12 * h0), mix(vec3(0.045, 0.05, 0.075), vec3(0.15, 0.14, 0.17), strata), rock);
 
+    // Sheltered lowlands are thawed: dark heath and frosted grass instead of snow.
+    float bare = smoothstep(0.3, 0.6, vLight.w + (h0 - 0.5) * 0.6) * (1.0 - rock);
+    albedo = mix(albedo, mix(vec3(0.09, 0.14, 0.07), vec3(0.5, 0.36, 0.16), texture2D(uNoise, vWorld.xz * 0.003).a), bare * 0.92);
+
     float shade = vLight.y, ndl = max(dot(n, uMoon), 0.0);
     vec3 light = MOONLIGHT * 0.75 * ndl * shade + ambient(n) * (0.75 + 0.25 * shade);
     light += vec3(0.01, 0.025, 0.065) * (1.0 - rock) * (1.0 - ndl * shade); // snow glows blue in shadow
-    light += WARM * (vLight.x * vLight.x * 0.85 + vLight.x * 0.15);        // window light pooling
+    light += WARM * (vLight.x * vLight.x * 0.85 + vLight.x * 0.15);
+    light += vec3(1.0, 0.45, 0.25) * max(dot(n, sunDir()), 0.0) * uDawn * 0.7; // first sun on the slopes that face it        // window light pooling
     vec3 color = albedo * light;
 
     // Moon glitter on fresh snow, and a rim on crests seen against the light.
@@ -183,7 +201,7 @@ export const SURFACE = {
   glow: "albedo = vec3(0.0); glow = uColor * 5.0;",
   sleigh: "warm += 0.55;", // lit by its own lantern
   tree: /* glsl */ `
-    float snow = smoothstep(0.30, 0.62, vUv.y + (texture2D(uNoise, vWorld.xz * 0.21).g - 0.5) * 0.7);
+    float snow = smoothstep(0.30, 0.62, vUv.y + (texture2D(uNoise, vWorld.xz * 0.21).g - 0.5) * 0.7) * (1.0 - 0.8 * vThaw);
     albedo = mix(vec3(0.012, 0.045, 0.045), vec3(0.74, 0.83, 1.0), snow);`,
   house: /* glsl */ `
     float seed = hash1(vec3(vOrigin.xz, 1.0));
@@ -209,15 +227,15 @@ export const SURFACE = {
 export const litMaterial = (shared, color, surface = "") => material(shared, /* glsl */ `
   varying vec3 vWorld, vNormal, vLocal, vLocalNormal, vOrigin;
   varying vec2 vUv;
-  varying float vWarm; // town light on an instance, carried in its instance colour
+  varying float vWarm, vThaw; // town light and thaw of an instance, carried in its instance colour
   void main() {
     mat4 model = modelMatrix;
-    vWarm = 0.0;
+    vWarm = 0.0; vThaw = 0.0;
     #ifdef USE_INSTANCING
       model = modelMatrix * instanceMatrix;
     #endif
     #ifdef USE_INSTANCING_COLOR
-      vWarm = instanceColor.r;
+      vWarm = instanceColor.r; vThaw = instanceColor.g;
     #endif
     vec4 world = model * vec4(position, 1.0);
     vWorld = world.xyz; vOrigin = model[3].xyz; vLocal = position; vLocalNormal = normal; vUv = uv;
@@ -227,7 +245,7 @@ export const litMaterial = (shared, color, surface = "") => material(shared, /* 
   uniform vec3 uColor;
   varying vec3 vWorld, vNormal, vLocal, vLocalNormal, vOrigin;
   varying vec2 vUv;
-  varying float vWarm;
+  varying float vWarm, vThaw;
   void main() {
     vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
     vec3 v = normalize(cameraPosition - vWorld);
@@ -270,6 +288,7 @@ export const cloudMaterial = (shared) => material(shared, /* glsl */ `
     vec3 color = mix(vec3(0.02, 0.035, 0.085), vec3(0.17, 0.23, 0.38), lit * lit);
     float toward = max(dot(normalize(vCenter - cameraPosition), uMoon), 0.0);
     color += vec3(0.8, 0.95, 1.3) * pow(toward, 5.0) * (1.0 - smoothstep(0.0, 0.5, body)) * 0.8;
+    color += vec3(0.55, 0.24, 0.2) * uDawn * (0.25 + 0.75 * pow(max(dot(normalize(vCenter - cameraPosition), sunDir()), 0.0), 2.0));
     gl_FragColor = vec4(applyFog(color, vCenter), alpha * 0.92 * smoothstep(20.0, 130.0, vDepth));
   }`, { transparent: true, depthWrite: false });
 
@@ -442,11 +461,12 @@ export const gradeShader = {
       float edge = dot(fromCentre, fromCentre);
       vec2 smear = fromCentre * smoothstep(0.02, 0.45, edge) * uBoost * 0.09;
       vec3 color = vec3(0.0);
-      for (int i = 0; i < 8; i++) {
-        vec2 at = vUv - smear * float(i) / 7.0;
-        color += vec3(texture2D(tDiffuse, at + fromCentre * edge * 0.006).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - fromCentre * edge * 0.006).b);
-      }
-      color = color / 8.0 * (1.0 + uFlash * 0.5);
+      for (int i = 0; i < 6; i++) color += texture2D(tDiffuse, vUv - smear * float(i) / 5.0).rgb;
+      color /= 6.0;
+      vec2 fringe = fromCentre * edge * 0.006; // colours part slightly toward the corners
+      color.r += texture2D(tDiffuse, vUv + fringe).r - texture2D(tDiffuse, vUv).r;
+      color.b += texture2D(tDiffuse, vUv - fringe).b - texture2D(tDiffuse, vUv).b;
+      color *= 1.0 + uFlash * 0.5;
       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
       color = mix(color * vec3(0.92, 0.98, 1.10), color * vec3(1.08, 1.0, 0.90), smoothstep(0.1, 0.9, luma));
       color = filmic(color);

@@ -4,17 +4,56 @@ import { createScene } from "./scene.js";
 
 const idle = () => () => {};
 const PRAISE = { 1: "Delivered", 2: "Missed", 3: "Town complete", 4: "Sleigh down" };
+const REPO = "vooyajs/vooya", SOURCE = "vooyajs/night-sleigh";
+const github = (path) => `https://github.com/${path}`;
+// Everyone flies the same land each day; ?seed= picks another.
+const TODAY = new Date().toISOString().slice(0, 10);
+const SEED = Number(new URLSearchParams(location.search).get("seed")) || Number(TODAY.replaceAll("-", ""));
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** The end-of-run picture: the view at that moment with the result written on it. */
+async function drawCard(shot, state) {
+  const image = new Image();
+  image.src = shot;
+  await image.decode();
+  const canvas = Object.assign(document.createElement("canvas"), { width: 1200, height: 630 }), pen = canvas.getContext("2d");
+  const scale = Math.max(1200 / image.width, 630 / image.height);
+  pen.drawImage(image, (1200 - image.width * scale) / 2, (630 - image.height * scale) / 2, image.width * scale, image.height * scale);
+  const shade = pen.createLinearGradient(0, 300, 0, 630);
+  shade.addColorStop(0, "rgba(5,10,28,0)");
+  shade.addColorStop(1, "rgba(5,10,28,0.9)");
+  pen.fillStyle = shade;
+  pen.fillRect(0, 0, 1200, 630);
+  pen.fillStyle = "#ffd58a";
+  pen.font = "italic 64px Georgia, serif";
+  pen.fillText("Night Sleigh", 56, 500);
+  pen.font = "500 44px Georgia, serif";
+  pen.fillText(`${state.score.toLocaleString("en")} points`, 56, 562);
+  pen.fillStyle = "#eef3ff";
+  pen.font = "22px system-ui, sans-serif";
+  pen.fillText(`${state.delivered} gifts · ${state.towns} towns · world ${SEED}`, 56, 600);
+  pen.textAlign = "right";
+  pen.fillText("The whole world is one Rust file · built with Vooya", 1144, 600);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
 
 export function App() {
   const canvas = useRef(null), marker = useRef(null), scene = useRef(null);
   const [store, setStore] = useState(null);
   const [status, setStatus] = useState({ ready: false, ring: -1 });
   const [toast, setToast] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [stars, setStars] = useState(null);
+  const [card, setCard] = useState(null);
+  const [copied, setCopied] = useState(false);
   const state = useSyncExternalStore(store?.subscribe ?? idle, () => store?.getSnapshot());
 
   useEffect(() => {
     let active = true, created;
-    createFlightStore().then((value) => { created = value; if (active) setStore(value); else value.dispose(); });
+    createFlightStore().then((value) => { created = value; value.set_seed(SEED); if (active) setStore(value); else value.dispose(); });
+    fetch(["https:", "", ["api", "github", "com"].join("."), "repos", REPO].join("/")).then((reply) => reply.json()).then((repo) => active && setStars(repo.stargazers_count ?? null)).catch(() => {});
     return () => { active = false; created?.dispose(); };
   }, []);
   useEffect(() => {
@@ -23,44 +62,74 @@ export function App() {
     return scene.current.dispose;
   }, [store]);
 
-  const combo = state?.combo ?? 0;
+  // When the run ends, wait for the fireworks, then take the picture for the card.
+  const over = state?.over ?? false;
+  useEffect(() => {
+    if (!over) return void setCard(null);
+    const timer = setTimeout(() => drawCard(scene.current.capture(), store.getSnapshot()).then(setCard), 1400);
+    return () => clearTimeout(timer);
+  }, [over, store]);
+
+  const fly = () => { scene.current.start(); setPlaying(true); };
+  const copy = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}?seed=${SEED}`).then(() => setCopied(true));
+  const combo = state?.combo ?? 0, left = state?.left ?? 180;
   return (
     <main>
       <canvas ref={canvas} />
-      <header className="hud score">
-        <div><small>Score</small><b>{(state?.score ?? 0).toLocaleString("en")}</b></div>
-        <div className={combo > 1 ? "hot" : ""}><small>Combo</small><b>×{combo}</b></div>
-        <div><small>Gifts</small><b>{state?.delivered ?? 0}</b></div>
-        <div><small>Towns</small><b>{state?.towns ?? 0}</b></div>
-        <div><small>Sleighs</small><b className="lives">{"♥".repeat(state?.lives ?? 3) || "–"}</b></div>
-      </header>
+      {playing && (
+        <header className="hud score">
+          <div><small>Score</small><b>{(state?.score ?? 0).toLocaleString("en")}</b></div>
+          <div className={combo > 1 ? "hot" : ""}><small>Combo</small><b>×{combo}</b></div>
+          <div><small>Towns</small><b>{state?.towns ?? 0}</b></div>
+          <div className={left <= 20 ? "hot" : ""}><small>Sunrise in</small><b>{clock(left)}</b></div>
+          <div><small>Sleighs</small><b className="lives">{"♥".repeat(state?.lives ?? 3) || "–"}</b></div>
+        </header>
+      )}
       <div className="marker" ref={marker} hidden>
         <i />
         <span className="pips">{[0, 1, 2].map((ring) => <u key={ring} className={ring < status.ring ? "done" : ring === status.ring ? "next" : ""} />)}</span>
         <span />
       </div>
-      {status.ready && status.lock && !state?.over && <div className="cue">Drop now · <kbd>Space</kbd></div>}
-      {status.danger > 0.45 && <div className="cue warn">Pull up · <kbd>W</kbd></div>}
-      {toast && (
+      {playing && status.lock && !over && <div className="cue">Drop now{!TOUCH && <> · <kbd>Space</kbd></>}</div>}
+      {playing && status.danger > 0.45 && <div className="cue warn">Pull up</div>}
+      {toast && playing && (
         <div key={toast.id} className={`toast kind${toast.kind}`}>
           {PRAISE[toast.kind]}{toast.kind !== 4 && toast.points > 0 && <b>+{toast.points}</b>}
         </div>
       )}
-      {state?.over && (
+      {over && (
         <div className="over">
-          <h1>The night is over</h1>
+          <h1>{state.lives > 0 ? "Sunrise" : "The night is over"}</h1>
           <p>{state.score.toLocaleString("en")} points · {state.delivered} gifts · {state.towns} towns</p>
-          <button onClick={() => scene.current?.restart()}>Fly again · R</button>
+          {card && <img src={card} alt="Your night" />}
+          <nav>
+            <button onClick={() => { scene.current.restart(); setCopied(false); }}>Fly again</button>
+            {card && <a className="ghost" href={card} download={`night-sleigh-${SEED}.jpg`}>Save card</a>}
+            <button className="ghost" onClick={copy}>{copied ? "Link copied" : "Copy today's link"}</button>
+          </nav>
         </div>
       )}
-      <footer className="hud keys">
-        <span><kbd>A</kbd><kbd>D</kbd> turn</span>
-        <span><kbd>W</kbd><kbd>S</kbd> climb · dive</span>
-        <span><kbd>Shift</kbd> boost</span>
-        <span><kbd>Space</kbd> drop a gift into the golden ring</span>
-        <span className="dim">{Math.round(status.speed ?? 0)} m/s · {Math.round(status.altitude ?? 0)} m · {Math.round(status.fps ?? 0)} fps · Rust {(status.cost ?? 0).toFixed(2)} ms</span>
-      </footer>
-      <div className={`veil ${status.ready ? "gone" : ""}`}><h1>Night Sleigh</h1><p>Waking the reindeer…</p></div>
+      {playing && (
+        <footer className="hud keys">
+          <span><kbd>A</kbd><kbd>D</kbd> turn</span>
+          <span><kbd>W</kbd><kbd>S</kbd> climb · dive</span>
+          <span><kbd>Shift</kbd> boost</span>
+          <span><kbd>Space</kbd> drop a gift into the golden ring</span>
+          <span className="dim">{Math.round(status.speed ?? 0)} m/s · {Math.round(status.fps ?? 0)} fps · Rust {(status.cost ?? 0).toFixed(2)} ms</span>
+        </footer>
+      )}
+      {playing && <button className="mute" onClick={() => setMuted(scene.current.mute())}>{muted ? "Sound off" : "Sound on"}</button>}
+      {!playing && (
+        <div className={`menu ${status.ready ? "ready" : ""}`}>
+          <h1>Night Sleigh</h1>
+          <p>Three minutes until sunrise. Three rings in every town.</p>
+          <button disabled={!status.ready} onClick={fly}>{status.ready ? "Fly" : "Waking the reindeer…"}</button>
+          <small>{TOUCH ? "Tilt to steer · tap to drop a gift · hold to boost" : "A D turn · W S climb and dive · Shift boost · Space drop a gift"}</small>
+          <small>World {SEED}: everyone flies the same land today</small>
+          <a href={github(REPO)} target="_blank" rel="noreferrer">★ {stars ?? "Star"} · Vooya on GitHub</a>
+          <a href={github([SOURCE, "blob", "main", "src", "Flight.rs"].join("/"))} target="_blank" rel="noreferrer">This whole world is one Rust file · read it</a>
+        </div>
+      )}
     </main>
   );
 }

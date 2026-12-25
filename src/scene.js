@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { createAudio } from "./audio.js";
 import * as shaders from "./shaders.js";
 import { createSleigh } from "./sleigh.js";
 
@@ -46,7 +47,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   noise.needsUpdate = true;
   const shared = {
     uMoon: { value: new THREE.Vector3(moonX, moonY, moonZ) }, uTime: { value: 0 }, uNoise: { value: noise },
-    uPixel: { value: 0.001 }, uStreak: { value: 0 }, uSnow: { value: 0.3 }, uHeading: { value: new THREE.Vector3(0, 0, 1) },
+    uPixel: { value: 0.001 }, uStreak: { value: 0 }, uSnow: { value: 0.3 }, uDawn: { value: 0 }, uHeading: { value: new THREE.Vector3(0, 0, 1) },
   };
   const lit = (color, surface) => shaders.litMaterial(shared, color, surface);
 
@@ -95,6 +96,15 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
       const turn = Math.random() * Math.PI * 2, rise = Math.acos(Math.random() * 2 - 1), pace = speed * (0.55 + Math.random() * 0.45);
       emit(at, [Math.sin(rise) * Math.cos(turn) * pace, Math.cos(rise) * pace * flat + lift * Math.random(), Math.sin(rise) * Math.sin(turn) * pace],
         color.map((channel) => channel * (0.6 + Math.random() * 0.8)), birth, life * (0.5 + Math.random() * 0.5), size);
+    }
+  }
+
+  /** Shells bursting in the sky ahead of the sleigh, one after another. */
+  function fireworks(shells) {
+    for (let shell = 0; shell < shells; shell++) {
+      point.copy(sleigh.group.position).addScaledVector(forward, 140 + Math.random() * 160).addScaledVector(right, (Math.random() - 0.5) * 260);
+      burst([point.x, point.y + 10 + Math.random() * 80, point.z], 260, 46, FIREWORKS[shell % FIREWORKS.length], { birth: shared.uTime.value + 0.3 + shell * 0.3, life: 2.6, size: 0.9 });
+      audio.firework(0.3 + shell * 0.3);
     }
   }
 
@@ -150,23 +160,23 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   }
 
   const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), spot = new THREE.Vector3(), size = new THREE.Vector3(), tint = new THREE.Color();
-  /** One draw call for many copies. `items` are `[x, y, z, scale, turn, town_light]`. */
+  /** One draw call for many copies. `items` are `[x, y, z, scale, turn, town_light, thaw]`. */
   function instances(geometry, material, items) {
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
-    items.forEach(([x, y, z, scale, turn, warm], index) => {
+    items.forEach(([x, y, z, scale, turn, warm, thaw = 0], index) => {
       mesh.setMatrixAt(index, matrix.compose(spot.set(x, y, z), quaternion.setFromAxisAngle(UP, turn), size.setScalar(scale)));
-      mesh.setColorAt(index, tint.setRGB(warm, 0, 0));
+      mesh.setColorAt(index, tint.setRGB(warm, thaw, 0));
     });
     return mesh;
   }
   const rows = (data, from, count, width) => Array.from({ length: count }, (_, index) => data.subarray(from + index * width, from + (index + 1) * width));
 
   function buildTerrain(chunk, cells) {
-    const buffer = new THREE.InterleavedBuffer(store.terrain(chunk.cx, chunk.cz, cells), 9);
+    const buffer = new THREE.InterleavedBuffer(store.terrain(chunk.cx, chunk.cz, cells), 10);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.InterleavedBufferAttribute(buffer, 3, 0));
     geometry.setAttribute("normal", new THREE.InterleavedBufferAttribute(buffer, 3, 3));
-    geometry.setAttribute("aLight", new THREE.InterleavedBufferAttribute(buffer, 3, 6));
+    geometry.setAttribute("aLight", new THREE.InterleavedBufferAttribute(buffer, 4, 6));
     geometry.setIndex(gridIndex(cells));
     geometry.computeBoundingSphere();
     if (chunk.land) { chunk.group.remove(chunk.land); chunk.land.geometry.dispose(); }
@@ -177,7 +187,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
 
   function buildForest(chunk) {
     const trees = store.forest(chunk.cx, chunk.cz);
-    chunk.forest = instances(treeGeometry, treeMaterial, rows(trees, 0, trees.length / 5, 5).map(([x, y, z, scale, warm]) => [x, y, z, scale, x * 7, warm]));
+    chunk.forest = instances(treeGeometry, treeMaterial, rows(trees, 0, trees.length / 6, 6).map(([x, y, z, scale, warm, thaw]) => [x, y, z, scale, x * 7, warm, thaw]));
     chunk.group.add(chunk.forest);
     const falls = store.falls(chunk.cx, chunk.cz);
     chunk.falls = rows(falls, 0, falls.length / 4, 4);
@@ -188,6 +198,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     if (!town[0]) return;
     const [, x, y, z, tree, progress] = town;
     chunk.progress = progress;
+    chunk.town = [x, y, z];
     chunk.rings = rows(town, 6, 3, 3).map(([rx, ry, rz]) => {
       const ring = new THREE.Group();
       ring.position.set(rx, ry + 0.8, rz);
@@ -259,7 +270,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   }
 
   // Clouds blend, so they are drawn far to near; re-sorted a few times a second.
-  let cloudList = [], nearFalls = [];
+  let cloudList = [], nearFalls = [], party = [];
   function sortClouds() {
     if (cloudsChanged) {
       cloudList = [];
@@ -270,6 +281,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     cloudList.sort((a, b) => far(b) - far(a));
     const cx = Math.floor(camera.position.x / CHUNK), cz = Math.floor(camera.position.z / CHUNK);
     nearFalls = [...chunks.values()].filter((chunk) => chunk.falls && Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) <= 3).flatMap((chunk) => chunk.falls);
+    party = [...chunks.values()].filter((chunk) => chunk.progress === 3 && Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) <= 5).map((chunk) => chunk.town);
     const shown = cloudList.slice(-PUFFS);
     shown.forEach((puff, index) => puffs.set(puff, index * 4));
     clouds.geometry.instanceCount = shown.length;
@@ -282,15 +294,49 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
   const onKey = (event) => {
     if (event.type === "keydown") keys.add(event.code); else keys.delete(event.code);
     if (over && event.type === "keydown" && (event.code === "KeyR" || event.code === "Enter")) restart();
-    if (event.type === "keydown" && event.code === "Space") { event.preventDefault(); store.drop_gift(); }
+    if (event.type === "keydown" && event.code === "Space") { event.preventDefault(); toss(); }
   };
+  const audio = createAudio();
+  let playing = false;
+  function toss() {
+    if (!playing) return;
+    store.drop_gift();
+    audio.drop();
+  }
+  // Mouse: hold and move to steer, click to drop. Touch: tap to drop, hold to boost
+  // while the phone's tilt steers; with no tilt sensor the held finger steers and a
+  // second finger boosts.
+  const touches = new Map(); // pointer id -> when it went down
+  const tilt = { on: false, turn: 0, climb: 0, zero: null };
   const onPointer = (event) => {
-    if (event.type === "pointerdown") { pointer.active = true; pointer.moved = false; }
-    if (event.type === "pointermove" && pointer.active && Math.abs(event.movementX) + Math.abs(event.movementY) > 2) pointer.moved = true;
-    if (event.type === "pointerup" || event.type === "pointercancel") { if (pointer.active && !pointer.moved) store.drop_gift(); pointer.active = false; }
+    const ended = event.type === "pointerup" || event.type === "pointercancel";
+    if (event.pointerType === "touch") {
+      if (event.type === "pointerdown") touches.set(event.pointerId, event.timeStamp);
+      if (ended) {
+        if (event.timeStamp - (touches.get(event.pointerId) ?? 0) < 250) toss();
+        touches.delete(event.pointerId);
+      }
+      pointer.active = !tilt.on && touches.size > 0;
+    } else {
+      if (event.type === "pointerdown") { pointer.active = true; pointer.moved = false; }
+      if (event.type === "pointermove" && pointer.active && Math.abs(event.movementX) + Math.abs(event.movementY) > 2) pointer.moved = true;
+      if (ended) { if (pointer.active && !pointer.moved) toss(); pointer.active = false; }
+    }
     pointer.x = (event.clientX / innerWidth) * 2 - 1;
     pointer.y = (event.clientY / innerHeight) * 2 - 1;
   };
+  // Tilt is measured from how the phone was held when play began.
+  const onTilt = (event) => {
+    if (event.beta == null || !matchMedia("(pointer: coarse)").matches) return;
+    const angle = screen.orientation?.angle ?? 0;
+    const [side, back] = angle === 90 ? [event.beta, -event.gamma] : angle === 270 ? [-event.beta, event.gamma] : [event.gamma, event.beta];
+    tilt.zero ??= [side, back];
+    tilt.on = true;
+    tilt.turn = -(side - tilt.zero[0]) / 28;
+    tilt.climb = (back - tilt.zero[1]) / 24;
+  };
+  const onTurned = () => { tilt.zero = null; };
+  addEventListener("deviceorientation", onTilt); screen.orientation?.addEventListener("change", onTurned);
   addEventListener("keydown", onKey); addEventListener("keyup", onKey);
   for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) canvas.addEventListener(type, onPointer);
 
@@ -332,19 +378,21 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     let turn = (held("KeyA", "ArrowLeft") ? 1 : 0) - (held("KeyD", "ArrowRight") ? 1 : 0);
     let climb = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
     if (pointer.active) { turn = -pointer.x * 1.4; climb = -pointer.y * 1.4; }
+    if (tilt.on) { turn = tilt.turn; climb = tilt.climb; }
+    const boosting = held("ShiftLeft", "ShiftRight") || (tilt.on ? [...touches.values()].some((since) => now - since > 250) : touches.size > 1);
     const ease = 1 - Math.exp(-dt * 6);
     steer.turn += (turn - steer.turn) * ease;
     steer.climb += (climb - steer.climb) * ease;
 
     const before = performance.now();
-    const frame = store.frame(dt, steer.turn, steer.climb, held("ShiftLeft", "ShiftRight"));
+    const frame = store.frame(playing ? dt : 0, steer.turn, steer.climb, boosting);
     cost += (performance.now() - before - cost) * 0.05;
-    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, giftCount] = frame;
+    const [x, y, z, yaw, pitch, roll, speed, hasTarget, ringX, ringY, ringZ, ringIndex, aimX, aimY, aimZ, snowfall, danger, down, shield, night, giftCount] = frame;
     const boost = THREE.MathUtils.clamp((speed - 70) / 85, 0, 1);
 
     sleigh.group.position.set(x, y, z);
     sleigh.group.rotation.set(-pitch, yaw, roll, "YXZ");
-    sleigh.group.visible = down <= 0 && (shield <= 0 || Math.sin(time * 28) > -0.4); // blinks while protected
+    sleigh.group.visible = down <= 0 && (over || shield <= 0 || Math.sin(time * 28) > -0.4); // blinks while protected
     sleigh.update(time, speed);
     forward.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     right.set(-Math.cos(yaw), 0, Math.sin(yaw));
@@ -369,7 +417,9 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     grade.uniforms.uTime.value = time;
     grade.uniforms.uBoost.value = boost;
     grade.uniforms.uFlash.value = flash;
-    grade.uniforms.uDanger.value = down > 0 ? 0 : danger;
+    grade.uniforms.uDanger.value = down > 0 || over ? 0 : danger;
+    shared.uDawn.value = THREE.MathUtils.smoothstep(night, 0.5, 1);
+    audio.wind(speed);
     shared.uSnow.value += (0.2 + 0.8 * snowfall - shared.uSnow.value) * Math.min(dt, 1);
 
     // Ribbons of light and glitter off the runners.
@@ -389,7 +439,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     gifts.forEach((mesh, index) => {
       mesh.visible = index < giftCount;
       if (!mesh.visible) return;
-      const at = 20 + index * 4;
+      const at = 21 + index * 4;
       mesh.position.set(frame[at], frame[at + 1], frame[at + 2]);
       mesh.material = giftMaterials[frame[at + 3] % WRAPS.length];
       mesh.rotation.x += dt * 4; mesh.rotation.z += dt * 3;
@@ -400,7 +450,12 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
       const [fx, fy, fz, drop] = nearFalls[Math.floor(Math.random() * nearFalls.length)];
       emit([fx + (Math.random() - 0.5) * 9, fy + 1, fz + (Math.random() - 0.5) * 9], [(Math.random() - 0.5) * 7, 3 + Math.random() * drop * 0.5, (Math.random() - 0.5) * 7], MIST, time, 1 + Math.random() * 1.2, 1.1 + drop * 0.08);
     }
-    let offset = 20 + giftCount * 4;
+    // Towns that have all their gifts keep celebrating.
+    if (party.length && Math.random() < dt * 1.2) {
+      const [tx, ty, tz] = party[Math.floor(Math.random() * party.length)];
+      burst([tx + (Math.random() - 0.5) * 80, ty + 70 + Math.random() * 60, tz + (Math.random() - 0.5) * 80], 200, 40, FIREWORKS[Math.floor(Math.random() * FIREWORKS.length)], { life: 2.2, size: 0.9 });
+    }
+    let offset = 21 + giftCount * 4;
     for (let index = 0, events = frame[offset++]; index < events; index++, offset += 5) {
       const [kind, ex, ey, ez, points] = frame.subarray(offset, offset + 5), at = [ex, ey + 1, ez];
       const chunk = chunks.get(`${Math.floor(ex / CHUNK)},${Math.floor(ez / CHUNK)}`);
@@ -409,17 +464,21 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
         burst(at, 220, 34, GOLD, { life: 2.0, size: 0.6, lift: 30 });
         burst(at, 120, 42, [1.2, 2.6, 1.4], { life: 1.1, size: 0.5, flat: 0.04 });
         shake = 1; flash = 0.6;
+        audio.bell(points / 100);
       } else if (kind === 2) {
         burst(at, 40, 12, [0.6, 0.8, 1.3], { life: 0.9, size: 0.4, lift: 6 });
+        audio.miss();
       } else if (kind === 3) {
-        FIREWORKS.forEach((color, shell) => burst([ex + (Math.random() - 0.5) * 90, ey + 50 + Math.random() * 60, ez + (Math.random() - 0.5) * 90], 260, 46, color, { birth: time + 0.3 + shell * 0.32, life: 2.6, size: 0.9 }));
+        fireworks(5);
         flash = 1;
       } else if (kind === 4) {
         burst(at, 320, 46, EMBER, { life: 1.8, size: 0.8, lift: 26 });
         burst(at, 160, 30, [0.7, 0.85, 1.3], { life: 1.3, size: 0.7, flat: 0.1 });
         shake = 2.2; flash = 1;
+        audio.crash();
       } else {
         over = true;
+        if (kind === 6) fireworks(8);
       }
       onEvent({ kind, points, id: now + index });
     }
@@ -434,7 +493,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     const miss = Math.hypot(aimX - ringX, aimZ - ringZ), lock = hasTarget === 1 && miss < RING * 0.85;
     aim.position.lerp(point.set(aimX, aimY + 1, aimZ), started ? 1 - Math.exp(-dt * 16) : 1);
     aim.scale.setScalar(Math.max(5, aim.position.distanceTo(camera.position) * 0.035));
-    aim.visible = down <= 0;
+    aim.visible = down <= 0 && playing && !over;
     aim.material.uniforms.uLock.value = lock ? 1 : 0;
     const away = Math.hypot(ringX - x, ringZ - z);
     if (hasTarget) {
@@ -445,7 +504,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
       marker.style.top = `${(-point.y / reach * 0.5 + 0.5) * 100}%`;
       marker.dataset.state = lock ? "lock" : reach > 1 ? "edge" : "seen";
     }
-    marker.hidden = !hasTarget || !started;
+    marker.hidden = !hasTarget || !started || !playing || over;
 
     const complete = stream(x, z, started ? 3 : 12);
     if (complete && !started) { started = true; paint(chunks.get(targetKey) ?? {}); }
@@ -457,7 +516,7 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     if (now - reported > 120) {
       reported = now;
       marker.lastChild.textContent = `${Math.round(away)} m`;
-      onStatus({ ready: started, danger: down > 0 ? 0 : danger, speed, altitude: y, cost, fps: 1000 / pace, lock, ring: hasTarget ? ringIndex : -1 });
+      onStatus({ ready: started, danger: down > 0 || over ? 0 : danger, speed, altitude: y, cost, fps: 1000 / pace, lock, ring: hasTarget ? ringIndex : -1 });
     }
   }
   id = requestAnimationFrame(loop);
@@ -466,8 +525,26 @@ export function createScene(canvas, store, { marker, onStatus, onEvent }) {
     cancelAnimationFrame(id);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("resize", resize);
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) canvas.removeEventListener(type, onPointer);
+    removeEventListener("deviceorientation", onTilt); screen.orientation?.removeEventListener("change", onTurned);
+    audio.dispose();
     composer.dispose();
     renderer.dispose();
   };
-  return { dispose, restart };
+  return {
+    dispose,
+    restart,
+    mute: audio.mute,
+    /** Begin play. Call from a click or tap: sound and the tilt sensor both need one. */
+    start() {
+      playing = true;
+      tilt.zero = null;
+      audio.start();
+      globalThis.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
+    },
+    /** The scene as it is now, without the HUD, as a JPEG data URL. */
+    capture() {
+      composer.render();
+      return canvas.toDataURL("image/jpeg", 0.9);
+    },
+  };
 }

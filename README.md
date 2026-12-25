@@ -18,6 +18,12 @@ The whole world is one Rust file, `src/Flight.rs`, imported into a React app as 
 
 Each town has three rings, hit in order; the golden one is next. Consecutive hits build a combo. Touching the ground costs one of three sleighs.
 
+A run lasts three minutes, from deep night to sunrise. Everyone flies the same land each day; `?seed=` picks another.
+
+On a phone: tilt to steer, tap to drop a gift, hold to boost.
+
+![Sunrise](preview-dawn.jpg)
+
 ## Run
 
 Needs Node, a Rust toolchain with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli`.
@@ -33,4 +39,5 @@ npm run dev
 - `src/scene.js`: chunk streaming, camera, effects.
 - `src/shaders.js`: every material.
 - `src/sleigh.js`: the sleigh and reindeer, modelled from primitives.
-- `src/App.jsx`: HUD.
+- `src/audio.js`: synthesised wind, bells and fireworks.
+- `src/App.jsx`: menu, HUD and the result card.
