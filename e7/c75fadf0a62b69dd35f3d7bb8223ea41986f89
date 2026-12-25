@@ -1,0 +1,54 @@
+src/App.jsx
+  s_96cabab5dd0a24::t_889ecb6c544b37 6,61
+src/scene.js
+  s_96cabab5dd0a24::t_889ecb6c544b37 50,123-128,151-161,213-236,291-294,300,307,313,413,436,457,460-466,470,494,510,531-538,575
+src/shaders.js
+  s_96cabab5dd0a24::t_49a9756a1564cc 189-194,197,200-202
+  s_96cabab5dd0a24::t_889ecb6c544b37 185,205,394-415,418,420-424,426-455
+  s_96cabab5dd0a24::t_12500436d2102b 195-196,198-199
+  s_96cabab5dd0a24::t_1da39d72d04b8a 416-417,419,425
+  s_96cabab5dd0a24::t_50b1e950a6e4a9 178-180
+  s_033e22bec0c359::t_bd2557bcb53ab3 456
+src/Flight.rs
+  s_96cabab5dd0a24::t_7277568af3340d 551-552
+  s_96cabab5dd0a24::t_1da39d72d04b8a 143,145,413-414
+  s_96cabab5dd0a24::t_889ecb6c544b37 3,14-17,92-94,110,114-115,127-142,144,146-153,254-265,281-288,339-345,419-447,449-455,458-474,476-482,485-515,517-518,523-525,533-550,558-564,776-794,796-799,802-818,862,871,873-874,901-907,925
+  s_96cabab5dd0a24::t_5f9fda4053c0a3 410-412
+  s_96cabab5dd0a24::t_d39cd76be7b35a 448,456-457,475,483-484
+src/audio.js
+  s_96cabab5dd0a24::t_889ecb6c544b37 66-67
+README.md
+  s_53d74bcb5c816e::t_f6ef0b20760b12 7,21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "e7c75fadf0a62b69dd35f3d7bb8223ea41986f89",
+  "prompts": {},
+  "sessions": {
+    "s_033e22bec0c359": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "346424bd-f40f-4818-9a60-2ef78da27006",
+        "model": "unknown"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    },
+    "s_53d74bcb5c816e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1884a-4624-7a93-a728-5ba63589118f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    },
+    "s_96cabab5dd0a24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fe0cb26-8125-47c8-bf09-cae2a2c14aa8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "亚亥yahai <shenyuyou@xiaohongshu.com>"
+    }
+  }
+}
